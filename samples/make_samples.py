@@ -40,6 +40,13 @@ def write(name, guests=DEMO_GUESTS, event=DEMO_EVENT, sheets=("Guests", "Event")
 
 if __name__ == "__main__":
     write("demo_event.xlsx")
+    # Live demo: replace the emails with real inboxes you can reply from (not the sending Gmail account).
+    # 3 seats, reminders every 2 min, RSVPs close after 6 min.
+    write("live_demo_event.xlsx",
+          guests=[("G001", "Guest One (VIP)", "replace-with-real-inbox-1@example.com", "Yes"),
+                  ("G002", "Guest Two", "replace-with-real-inbox-2@example.com", "No"),
+                  ("G003", "Guest Three", "replace-with-real-inbox-3@example.com", "No")],
+          event=("LIVE-01", "Live Demo Dinner", 3, "replace-with-host-inbox@example.com", 2, 6))
     write("bad_missing_sheet.xlsx", sheets=("Guests",))
     write("bad_empty_guests.xlsx", guests=[])
     write("bad_guest_no_email.xlsx", guests=DEMO_GUESTS[:2] + [("G003", "Priya Nair", "", "No")])

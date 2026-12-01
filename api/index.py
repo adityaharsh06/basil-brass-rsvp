@@ -7,7 +7,9 @@ would produce. The live Gmail run is `python main.py run <file>` (see README).
 """
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -19,9 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bb import templates as T  # noqa: E402
-from bb.engine import FakeClock, RSVPEngine  # noqa: E402
+from bb.engine import FakeClock, RealClock, RSVPEngine  # noqa: E402
+from bb.models import Event, Guest  # noqa: E402
 from bb.loader import format_errors, load_workbook  # noqa: E402
-from bb.mailer import FakeMailer  # noqa: E402
+from bb.mailer import FakeMailer, GmailMailer  # noqa: E402
+from bb.store import STATE_PREFIX, GmailDraftStore, list_state_drafts  # noqa: E402
 from bb.parser import ClaudeParser, RuleParser  # noqa: E402
 
 app = Flask(__name__)
@@ -35,6 +39,11 @@ MAX_REPLIES = 300
 
 def claude_available() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def live_available() -> bool:
+    # Live mode sends real email, so it is off unless both Gmail credentials and a passcode are set.
+    return GmailMailer.env_configured() and bool(os.environ.get("APP_PASSCODE"))
 
 
 def get_parser(choice: str):
@@ -76,7 +85,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return jsonify({"claude_available": claude_available(),
+    return jsonify({"claude_available": claude_available(), "live_available": live_available(),
                     "scenario": json.loads(DEMO_SCENARIO.read_text(encoding="utf-8"))})
 
 
@@ -88,6 +97,12 @@ def demo_xlsx():
 @app.get("/api/template.xlsx")
 def template_xlsx():
     return send_file(TEMPLATE_XLSX, as_attachment=True, download_name="BasilBrass_Input_Template.xlsx")
+
+
+@app.get("/api/live-demo.xlsx")
+def live_demo_xlsx():
+    return send_file(ROOT / "samples" / "live_demo_event.xlsx", as_attachment=True,
+                     download_name="live_demo_event.xlsx")
 
 
 @app.post("/api/validate")
@@ -147,7 +162,7 @@ def simulate():
         emails = [{"minute": round((e.at - start) / 60), "to": e.to, "guest_id": email_to_id.get(e.to.lower()),
                    "subject": e.subject, "body": e.body, "kind": kind_of(k)}
                   for e, k in zip(mailer.outbox, engine.sent_log)]
-        audit = [json.loads(line) for line in (engine.log_file.read_text(encoding="utf-8").splitlines())]
+        audit = engine.audit_records()
         interpretations = [{"minute": round((a["t"] - start) / 60), "guest_id": a["guest"], "intent": a["intent"],
                             "party_size": a["party_size"], "dietary": a["dietary"], "parser": a["parser"]}
                            for a in audit if a["kind"] == "reply"]
@@ -170,3 +185,123 @@ def parse():
     parser = get_parser(data.get("parser", "rules"))
     r = parser.parse(text)
     return jsonify({"parser": parser.name, **r.model_dump()})
+
+
+# ============================================================================
+# LIVE MODE - real Gmail. Same engine; state lives in a Gmail draft per event.
+# The browser dashboard calls /api/live/tick every ~20 s while it is open.
+# ============================================================================
+log = logging.getLogger(__name__)
+
+
+class LiveError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+@app.errorhandler(LiveError)
+def _live_error(e):
+    return jsonify({"ok": False, "errors": [str(e)]}), e.status
+
+
+def _require_passcode():
+    if not live_available():
+        raise LiveError("Live mode is not configured on this deployment (Gmail credentials or APP_PASSCODE missing).", 503)
+    given = request.headers.get("X-Passcode", "")
+    if not hmac.compare_digest(given.encode(), os.environ["APP_PASSCODE"].encode()):
+        raise LiveError("Wrong passcode.", 401)
+
+
+def _mailer():
+    try:
+        return GmailMailer.from_env()
+    except Exception as e:  # google.auth.exceptions.RefreshError etc.
+        log.exception("Gmail auth failed")
+        raise LiveError(f"Could not sign in to Gmail ({type(e).__name__}). The refresh token may have expired; "
+                        f"run scripts/get_gmail_token.py again and update GMAIL_REFRESH_TOKEN.", 502)
+
+
+def _live_engine(mailer, store):
+    setup = store.setup
+    event = Event(**setup["event"])
+    guests = [Guest(**g) for g in setup["guests"]]
+    return RSVPEngine(event, guests, mailer, get_parser(setup.get("parser", "rules")), RealClock(),
+                      store=store, strict_order=setup.get("strict_order", False))
+
+
+def _snapshot(engine, mailer):
+    snap = engine.snapshot()
+    snap["sender"] = mailer.me
+    snap["parser"] = engine.parser.name
+    return snap
+
+
+@app.post("/api/live/start")
+def live_start():
+    _require_passcode()
+    replace = request.form.get("replace") == "true"
+    with tempfile.TemporaryDirectory() as td:
+        path, err = _load_uploaded(Path(td))
+        if err:
+            return jsonify(err)
+        if path == DEMO_XLSX and not request.files.get("workbook"):
+            raise LiveError("Upload your own workbook for a live run (use real email addresses you can reply from).")
+        res = load_workbook(path)
+    mailer = _mailer()
+    if not res.ok:
+        payload = _rejection(res)
+        if res.host_email_hint:  # rule: host is told what's wrong, nothing goes to guests
+            mailer.send(to=res.host_email_hint, subject=T.validation_subject(res.event_id_hint),
+                        body=format_errors(res))
+            payload["host_emailed"] = res.host_email_hint
+        return jsonify(payload)
+    store = GmailDraftStore(mailer.service, res.event.event_id)
+    if store.exists:
+        if not replace:
+            raise LiveError(f"Event {res.event.event_id} already exists. Open it below, or tick 'Restart if it "
+                            f"already exists' to start over.", 409)
+        store.delete()
+        store = GmailDraftStore(mailer.service, res.event.event_id)
+    store.set_setup({
+        "event": res.event.__dict__,
+        "guests": [g.__dict__ for g in res.guests],
+        "parser": request.form.get("parser", "rules"),
+        "strict_order": request.form.get("strict_order") == "true",
+    })
+    engine = _live_engine(mailer, store)
+    engine.tick()  # sends the invitations
+    return jsonify({"ok": True, **_snapshot(engine, mailer)})
+
+
+@app.post("/api/live/tick")
+def live_tick():
+    _require_passcode()
+    event_id = str((request.get_json(silent=True) or {}).get("event_id", "")).strip()
+    mailer = _mailer()
+    store = GmailDraftStore(mailer.service, event_id)
+    if not store.exists:
+        raise LiveError(f"No live event {event_id!r}.", 404)
+    engine = _live_engine(mailer, store)
+    engine.tick()
+    return jsonify({"ok": True, **_snapshot(engine, mailer)})
+
+
+@app.get("/api/live/events")
+def live_events():
+    _require_passcode()
+    mailer = _mailer()
+    ids = sorted(s[len(STATE_PREFIX):].strip() for _, s in list_state_drafts(mailer.service))
+    return jsonify({"ok": True, "events": ids, "sender": mailer.me})
+
+
+@app.post("/api/live/reset")
+def live_reset():
+    _require_passcode()
+    event_id = str((request.get_json(silent=True) or {}).get("event_id", "")).strip()
+    mailer = _mailer()
+    store = GmailDraftStore(mailer.service, event_id)
+    if not store.exists:
+        raise LiveError(f"No live event {event_id!r}.", 404)
+    store.delete()
+    return jsonify({"ok": True})

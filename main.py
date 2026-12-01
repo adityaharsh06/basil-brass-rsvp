@@ -68,7 +68,7 @@ def cmd_validate(a):
 
 def cmd_run(a):
     from bb.mailer import GmailMailer
-    mailer = GmailMailer(credentials_file=str(ROOT / "credentials.json"), token_file=str(ROOT / "token.json"))
+    mailer = GmailMailer.from_files(credentials_file=str(ROOT / "credentials.json"), token_file=str(ROOT / "token.json"))
     res = validate_or_report(a.workbook, mailer)
     if not res.ok:
         return 2

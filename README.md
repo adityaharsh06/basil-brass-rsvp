@@ -28,13 +28,38 @@ prints every email. Add `-v` to see every body, `--parser claude` to read the re
 
 ### Hosted web app (Vercel)
 
-**https://basil-brass-rsvp-ebon.vercel.app**: upload a workbook (or use the demo event), see the validation
-result, script guest replies, and run the whole RSVP window. You get every email the system would send,
-the Final headcount, escalations and guest outcomes. It runs the same engine with a simulated clock and
-inbox, because serverless functions can't host a 45-minute email polling loop. To let the hosted page read
-replies with Claude, set `ANTHROPIC_API_KEY` in the Vercel project's environment variables.
+**https://basil-brass-rsvp-ebon.vercel.app** has two tabs:
+
+- **Live event (real email):** upload a workbook and press Start. Real invitations go out through Gmail.
+  The dashboard checks the inbox every 20 seconds, reads replies, sends reminders and clarifications, and
+  when the window closes it emails the host the real `Final headcount` (plus any `ESCALATION`). Guest
+  statuses and an activity feed update live.
+- **Simulation:** the same engine with a simulated clock and inbox. A 45-minute window plays out in about
+  a second, with every email shown.
 
 Run it locally with `flask --app app run`. Every push to `main` redeploys.
+
+### Live mode on Vercel (one-time setup)
+
+1. **Google Cloud Console:** create a project → enable the **Gmail API** → OAuth consent screen (External;
+   add the sending Gmail address as a test user) → Credentials → **Create OAuth client ID → Desktop app** →
+   download it as `credentials.json` into this folder.
+2. Run `python scripts/get_gmail_token.py` and sign in with the Gmail account that should send the
+   invitations. It prints `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN`.
+3. **Vercel → project → Settings → Environment Variables:** add those three, plus `APP_PASSCODE` (any
+   passcode you choose; live mode stays off without it, so strangers can't send email through your app).
+   Optionally add `ANTHROPIC_API_KEY` to read replies with Claude. Then redeploy.
+4. **For the demo:** download the live-demo workbook from the Live tab (3 seats, reminders every 2 min,
+   window closes after 6 min) and put in real inboxes you can reply from. Guests must reply from a
+   different address than the sending account. Keep the dashboard open while the window runs.
+
+Notes:
+- While the Google OAuth app is in **Testing** mode, refresh tokens expire after **7 days**. Generate the
+  token within a week of the demo, or publish the consent screen.
+- Event state is stored as a Gmail draft titled `[BB-STATE] <event id>` in the sending account, so no
+  database is needed. **Delete event** on the dashboard removes it, so you can rerun the same event ID.
+- Between ticks nothing runs (serverless), so keep the dashboard open while the window runs. Any request to
+  `/api/live/tick` advances the event.
 
 ### Live run with Gmail
 

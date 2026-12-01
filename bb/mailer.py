@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import html
 import logging
+import os
 import re
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -65,22 +66,31 @@ class FakeMailer:
 
 
 # ---------------------------------------------------------------------------
-SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"]
+# compose = send + drafts (the hosted app keeps its state in a draft); readonly = read replies.
+SCOPES = ["https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.readonly"]
+TOKEN_URI = "https://oauth2.googleapis.com/token"
 
 
 class GmailMailer:
     """Sends and reads mail through the Gmail API for the signed-in account.
 
-    Setup: create an OAuth "Desktop app" client in Google Cloud Console, enable the Gmail API,
-    download credentials.json into the project folder. First run opens a browser to sign in;
-    the token is cached in token.json.
+    Local CLI: GmailMailer.from_files() - OAuth "Desktop app" client in credentials.json, browser
+    sign-in on first run, token cached in token.json.
+    Hosted app: GmailMailer.from_env() - GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN
+    environment variables (create them with scripts/get_gmail_token.py).
     """
 
-    def __init__(self, credentials_file: str = "credentials.json", token_file: str = "token.json"):
+    def __init__(self, creds):
+        from googleapiclient.discovery import build
+        self.service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+        self.me = self.service.users().getProfile(userId="me").execute()["emailAddress"].lower()
+        self._sent_ids: set = set()
+
+    @classmethod
+    def from_files(cls, credentials_file: str = "credentials.json", token_file: str = "token.json"):
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
-        from googleapiclient.discovery import build
 
         creds = None
         if Path(token_file).exists():
@@ -95,9 +105,19 @@ class GmailMailer:
                 flow = InstalledAppFlow.from_client_secrets_file(credentials_file, SCOPES)
                 creds = flow.run_local_server(port=0)
             Path(token_file).write_text(creds.to_json())
-        self.service = build("gmail", "v1", credentials=creds, cache_discovery=False)
-        self.me = self.service.users().getProfile(userId="me").execute()["emailAddress"].lower()
-        self._sent_ids: set = set()
+        return cls(creds)
+
+    @staticmethod
+    def env_configured() -> bool:
+        return all(os.environ.get(k) for k in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"))
+
+    @classmethod
+    def from_env(cls):
+        from google.oauth2.credentials import Credentials
+        creds = Credentials(token=None, refresh_token=os.environ["GMAIL_REFRESH_TOKEN"], token_uri=TOKEN_URI,
+                            client_id=os.environ["GMAIL_CLIENT_ID"], client_secret=os.environ["GMAIL_CLIENT_SECRET"],
+                            scopes=SCOPES)
+        return cls(creds)
 
     def send(self, to, subject, body, thread_id=None, in_reply_to=None) -> SentInfo:
         msg = EmailMessage()

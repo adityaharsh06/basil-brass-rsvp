@@ -24,6 +24,7 @@ from .allocation import allocate
 from .models import (ACCEPTED, ATTENDING, AWAITING_CLARIFICATION, DECLINED, NO_REPLY, OPTED_OUT, PENDING,
                      REFUSED, UNCLEAR_FINAL, WAITLISTED, GuestState, InboundMessage)
 from .report import build_final_report
+from .store import FileStore
 
 log = logging.getLogger(__name__)
 MAX_REMINDERS = 2
@@ -51,7 +52,7 @@ class PolicyViolation(RuntimeError):
 
 class RSVPEngine:
     def __init__(self, event, guests, mailer, parser, clock=None, state_dir: str | Path = "runs",
-                 strict_order: bool = False):
+                 strict_order: bool = False, store=None):
         self.event = event
         self.guests = list(guests)
         self.by_id = {g.guest_id: g for g in self.guests}
@@ -60,10 +61,8 @@ class RSVPEngine:
         self.parser = parser
         self.clock = clock or RealClock()
         self.strict_order = strict_order
-        self.dir = Path(state_dir) / event.event_id
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.state_file = self.dir / "state.json"
-        self.log_file = self.dir / "audit_log.jsonl"
+        self.store = store or FileStore(Path(state_dir) / event.event_id)
+        self.dir = getattr(self.store, "dir", None)  # only for file-based runs
         self.started_at: Optional[float] = None
         self.close_at: Optional[float] = None
         self.closed = False
@@ -76,11 +75,12 @@ class RSVPEngine:
 
     # ------------------------------------------------------------------ persistence
     def _load(self):
-        if not self.state_file.exists():
+        d = self.store.load()
+        if not d:
             return
-        d = json.loads(self.state_file.read_text(encoding="utf-8"))
         self.started_at, self.close_at, self.closed = d["started_at"], d["close_at"], d["closed"]
         self.processed, self.sent_keys = set(d["processed"]), set(d["sent_keys"])
+        self.sent_log = d.get("sent_log", [])
         self.final_report = d.get("final_report")
         for gid, sd in d["states"].items():
             if gid in self.states:
@@ -91,17 +91,35 @@ class RSVPEngine:
         d = {
             "event_id": self.event.event_id, "started_at": self.started_at, "close_at": self.close_at,
             "closed": self.closed, "processed": sorted(self.processed), "sent_keys": sorted(self.sent_keys),
-            "final_report": self.final_report,
+            "final_report": self.final_report, "sent_log": self.sent_log,
             "states": {gid: s.to_dict() for gid, s in self.states.items()},
         }
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, indent=2), encoding="utf-8")
-        tmp.replace(self.state_file)
+        self.store.save(d)
 
     def _audit(self, kind: str, **data):
-        rec = {"t": self.clock.now(), "kind": kind, **data}
-        with self.log_file.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        self.store.append_audit({"t": self.clock.now(), "kind": kind, **data})
+
+    def audit_records(self) -> list:
+        return self.store.read_audit()
+
+    def snapshot(self) -> dict:
+        """Everything the live dashboard needs, as plain JSON."""
+        audit = self.audit_records()
+        sent = [a for a in audit if a["kind"] == "sent"]
+        return {
+            "event": self.event.__dict__, "started_at": self.started_at, "close_at": self.close_at,
+            "now": self.clock.now(), "closed": self.closed, "final_report": self.final_report,
+            "guests": [{"guest_id": g.guest_id, "name": g.name, "email": g.email, "vip": g.vip,
+                        "status": self.states[g.guest_id].status,
+                        "final_status": self.states[g.guest_id].final_status,
+                        "party_size": self.states[g.guest_id].party_size, "seats": self.states[g.guest_id].seats,
+                        "dietary": self.states[g.guest_id].dietary,
+                        "reminders": self.states[g.guest_id].reminders_sent,
+                        "clarified": self.states[g.guest_id].clarification_sent} for g in self.guests],
+            "emails": [{"t": a["t"], "key": a["key"], "to": a["to"], "subject": a["subject"]} for a in sent],
+            "replies": [a for a in audit if a["kind"] == "reply"],
+            "ignored": [a for a in audit if a["kind"].startswith("ignored")],
+        }
 
     # ------------------------------------------------------------------ sending (with hard guards)
     def _allowed_recipient(self, to: str) -> bool:
@@ -143,15 +161,18 @@ class RSVPEngine:
         """Advance the process. Returns True once the window has closed and everything is sent."""
         if self.closed:
             return True
-        if self.started_at is None:
-            self._start()
-        self._process_replies()
-        now = self.clock.now()
-        if now >= self.close_at:
-            self._close()
-            return True
-        self._send_reminders(now)
-        return False
+        try:
+            if self.started_at is None:
+                self._start()
+            self._process_replies()
+            now = self.clock.now()
+            if now >= self.close_at:
+                self._close()
+                return True
+            self._send_reminders(now)
+            return False
+        finally:
+            self.store.flush()
 
     def run(self, poll_seconds: int = 30):
         while not self.tick():
@@ -251,7 +272,8 @@ class RSVPEngine:
                                 T.escalation(self.event, g, st.reminders_sent))
         # 2. One Final headcount email to the host.
         self.final_report = build_final_report(self.event, self.guests, self.states)
-        (self.dir / "final_headcount.txt").write_text(self.final_report, encoding="utf-8")
+        if self.dir:
+            (self.dir / "final_headcount.txt").write_text(self.final_report, encoding="utf-8")
         self._send_host("final", T.final_subject(self.event), self.final_report)
         # 3. Tell guests their outcome (waitlisted guests are told clearly).
         for g in self.guests:

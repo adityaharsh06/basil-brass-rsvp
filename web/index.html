@@ -44,7 +44,7 @@ button:hover,.btn:hover{border-color:var(--accent)}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 button:disabled{opacity:.55;cursor:wait}
 .link{background:none;border:none;color:var(--accent);padding:0;text-decoration:underline;cursor:pointer;font:inherit}
-input[type=text],input[type=number],select,textarea{font:14px Inter;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%}
+input[type=text],input[type=number],input[type=password],select,textarea{font:14px Inter;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%}
 textarea{resize:vertical;min-height:38px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -78,6 +78,17 @@ pre.mail{font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--
 .replies select{min-width:110px}
 .hidden{display:none}
 .chk{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+.tabs{display:flex;gap:6px;margin:0 0 22px;border-bottom:1px solid var(--line)}
+.tab{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;padding:10px 14px;font-weight:600;color:var(--muted)}
+.tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:8px;vertical-align:4px;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.feed{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.feed div{padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.feed div:last-child{border-bottom:none}
+.st{font:600 11px Inter;padding:3px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.st.ACCEPTED{background:var(--ok-bg);color:var(--ok)}
+.st.AWAITING_CLARIFICATION{background:var(--warn-bg);color:var(--warn)}.st.PENDING{background:var(--info-bg);color:var(--info)}
 footer{color:var(--muted);font-size:13px;padding:10px 0 50px}
 code{font:13px "JetBrains Mono",monospace;background:var(--surface-2);padding:1px 5px;border-radius:5px}
 </style>
@@ -89,6 +100,69 @@ code{font:13px "JetBrains Mono",monospace;background:var(--surface-2);padding:1p
   <h1>Headcount, without chasing a single guest</h1>
   <p class="lede">Upload an event's guest list. The system emails every guest, reads their replies in their own words, sends reminders, enforces the venue's capacity with VIPs first, and gives the host one <em>Final headcount</em> with a dietary summary. It never contacts the caterer.</p>
 </header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" id="tabLive" aria-selected="true">Live event (real email)</button>
+  <button class="tab" role="tab" id="tabSim" aria-selected="false">Simulation</button>
+</nav>
+
+<div id="liveView">
+<section class="card" id="liveSetup">
+  <h2>Run a live event</h2>
+  <p class="sub">Sends real invitations through Gmail, reads real replies, and emails the host the real Final headcount. Use addresses you or the audience can reply from, and short timings so the demo fits in a few minutes. <a href="/api/live-demo.xlsx">Download a live-demo workbook</a> and put real email addresses in it.</p>
+  <div id="liveOff" class="alert bad hidden"><strong>Live mode isn't switched on for this deployment yet.</strong> The owner needs to add the Gmail credentials and an access passcode as environment variables (see "Live mode on Vercel" in the README). The Simulation tab works without them.</div>
+  <div class="row" style="align-items:flex-end">
+    <label style="flex:1;min-width:200px"><span class="small muted" style="display:block;margin-bottom:4px">Access passcode</span><input type="password" id="passcode" autocomplete="off" placeholder="Passcode set by the owner"></label>
+    <button type="button" id="loadEvents">Show live events</button>
+  </div>
+  <div id="eventList" class="row" style="margin-top:10px"></div>
+  <h3>Start a new live event</h3>
+  <label class="drop" id="liveDrop" style="display:block">
+    <input type="file" id="liveFile" accept=".xlsx,.xlsm" hidden>
+    <strong id="liveFileLabel">Choose or drop the event workbook</strong>
+    <span class="muted small">Every guest gets a real email as soon as you press Start</span>
+  </label>
+  <div class="row" style="margin-top:12px;justify-content:space-between">
+    <div class="row">
+      <label class="chk">Reply reader <select id="liveParser" style="width:auto"><option value="rules">Keyword rules</option><option value="claude" class="claudeOpt" disabled>Claude (not configured)</option></select></label>
+      <label class="chk"><input type="checkbox" id="liveStrict"> Strict queue order</label>
+      <label class="chk"><input type="checkbox" id="liveReplace"> Restart if it already exists</label>
+    </div>
+    <button class="primary" id="liveStart" type="button">Start and send invitations</button>
+  </div>
+  <div id="liveMsg"></div>
+</section>
+
+<section class="card hidden" id="liveDash">
+  <div class="row" style="justify-content:space-between;align-items:flex-start">
+    <div>
+      <h2 id="ldTitle"></h2>
+      <p class="sub" id="ldSub" style="margin:4px 0 0"></p>
+    </div>
+    <div class="row">
+      <button type="button" id="ldTick">Check inbox now</button>
+      <button type="button" id="ldReset" title="Delete this event's saved state">Delete event</button>
+    </div>
+  </div>
+  <div class="kpis" id="ldKpis" style="margin-top:16px"></div>
+  <div class="grid2">
+    <div>
+      <h3>Guests</h3>
+      <div class="scroll"><table><thead><tr><th>Guest</th><th>Status</th><th>Seats</th><th>Rem.</th></tr></thead><tbody id="ldGuests"></tbody></table></div>
+    </div>
+    <div>
+      <h3>Activity</h3>
+      <div class="feed" id="ldFeed"></div>
+    </div>
+  </div>
+  <div id="ldFinal" class="hidden">
+    <h3>Final headcount, emailed to the host</h3>
+    <pre class="mail" id="ldFinalBody"></pre>
+  </div>
+</section>
+</div>
+
+<div id="simView" class="hidden">
 
 <section class="card">
   <h2><span class="step">1</span>Upload the guest list</h2>
@@ -169,8 +243,10 @@ code{font:13px "JetBrains Mono",monospace;background:var(--surface-2);padding:1p
   <div id="tryOut" class="small" style="margin-top:12px"></div>
 </section>
 
+</div>
+
 <footer>
-  This hosted page runs the real engine with a simulated clock and inbox, so a 45-minute RSVP window plays out in about a second. For a live event, run <code>python main.py run event.xlsx</code>, which sends and reads real email through the Gmail API. Same rules, same code.
+  <b>Live event</b> sends and reads real email through the Gmail API. Keep this page open during the RSVP window: it checks the inbox every 20 seconds. <b>Simulation</b> runs the same engine with a simulated clock and inbox, so a 45-minute window plays out in about a second. Same rules, same code.
 </footer>
 </div>
 
@@ -182,7 +258,8 @@ let file = null, guests = [], demoScenario = [], last = null;
 async function init(){
   const cfg = await fetch("/api/config").then(r => r.json());
   demoScenario = cfg.scenario.replies;
-  if (cfg.claude_available){ const o = $("#claudeOpt"); o.disabled = false; o.textContent = "Claude"; }
+  if (cfg.claude_available){ [$("#claudeOpt"), ...document.querySelectorAll(".claudeOpt")].forEach(o => { o.disabled = false; o.textContent = "Claude"; }); }
+  if (!cfg.live_available){ $("#liveOff").classList.remove("hidden"); $("#liveStart").disabled = true; $("#loadEvents").disabled = true; }
   await validate();
   setRows(demoScenario);
 }
@@ -277,6 +354,115 @@ $("#run").onclick = run;
 $("#tryBtn").onclick = tryParse;
 $("#tryText").addEventListener("keydown", e => { if (e.key === "Enter") tryParse(); });
 $("#fKind").onchange = drawTimeline; $("#fGuest").onchange = drawTimeline;
+// ---------------- tabs ----------------
+function showTab(live){ $("#tabLive").setAttribute("aria-selected", live); $("#tabSim").setAttribute("aria-selected", !live);
+  $("#liveView").classList.toggle("hidden", !live); $("#simView").classList.toggle("hidden", live); }
+$("#tabLive").onclick = () => showTab(true); $("#tabSim").onclick = () => showTab(false);
+
+// ---------------- live mode ----------------
+let liveFile = null, liveEvent = null, liveTimer = null, ticking = false, countdown = null;
+const kv = { get(k){ try { return sessionStorage.getItem(k) } catch(e){ return null } }, set(k,v){ try { sessionStorage.setItem(k,v) } catch(e){} } };
+$("#passcode").value = kv.get("bb_passcode") || "";
+$("#passcode").onchange = () => kv.set("bb_passcode", $("#passcode").value);
+const hdrs = (json) => Object.assign({"X-Passcode": $("#passcode").value}, json ? {"Content-Type":"application/json"} : {});
+const STATUS_TEXT = {PENDING:"Awaiting reply", ACCEPTED:"Said yes", REFUSED:"Declined", OPTED_OUT:"Opted out",
+  AWAITING_CLARIFICATION:"Clarification sent", UNCLEAR_FINAL:"Still unclear"};
+const KIND = k => ({invite:"Invitation",reminder1:"Reminder 1",reminder2:"Reminder 2",clarify:"Clarification",ack:"Acknowledgement",
+  escalation:"ESCALATION",final:"Final headcount",confirm:"Confirmation",waitlist:"Waitlist"})[k.split(":")[0]] || k;
+const hhmm = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+
+function liveMsg(html, bad){ $("#liveMsg").innerHTML = html ? `<div class="alert ${bad?"bad":"ok"}">${html}</div>` : ""; }
+async function api(url, opts){ const r = await fetch(url, opts); try { return await r.json(); } catch(e){ return {ok:false, errors:[`Server error ${r.status}`]}; } }
+
+$("#liveFile").onchange = e => setLiveFile(e.target.files[0]);
+const ldrop = $("#liveDrop");
+["dragover","dragenter"].forEach(ev => ldrop.addEventListener(ev, e => { e.preventDefault(); ldrop.classList.add("drag"); }));
+["dragleave","drop"].forEach(ev => ldrop.addEventListener(ev, e => { e.preventDefault(); ldrop.classList.remove("drag"); }));
+ldrop.addEventListener("drop", e => setLiveFile(e.dataTransfer.files[0]));
+function setLiveFile(f){ if (f){ liveFile = f; $("#liveFileLabel").textContent = f.name; } }
+
+$("#loadEvents").onclick = async () => {
+  const j = await api("/api/live/events", {headers: hdrs()});
+  if (!j.ok){ liveMsg(esc(j.errors.join(" ")), true); return; }
+  liveMsg(`Connected. Emails are sent from <b>${esc(j.sender)}</b>.`);
+  $("#eventList").innerHTML = j.events.length ? j.events.map(id => `<button type="button" data-ev="${esc(id)}">Open ${esc(id)}</button>`).join("") : `<span class="muted small">No live events yet.</span>`;
+  $("#eventList").querySelectorAll("button").forEach(b => b.onclick = () => openEvent(b.dataset.ev));
+};
+
+$("#liveStart").onclick = async () => {
+  if (!liveFile){ liveMsg("Choose the event workbook first.", true); return; }
+  if (!confirm("This sends real invitation emails to every guest in the workbook. Start now?")) return;
+  const btn = $("#liveStart"); btn.disabled = true; btn.textContent = "Sending invitations…";
+  try{
+    const fd = new FormData(); fd.append("workbook", liveFile); fd.append("parser", $("#liveParser").value);
+    fd.append("strict_order", $("#liveStrict").checked); fd.append("replace", $("#liveReplace").checked);
+    const j = await api("/api/live/start", {method:"POST", headers: hdrs(), body: fd});
+    if (!j.ok){
+      let html = `<strong>Not started. No guest was emailed.</strong><ol>${(j.errors||[]).map(e=>`<li>${esc(e)}</li>`).join("")}</ol>`;
+      if (j.host_emailed) html += `The host (${esc(j.host_emailed)}) has been emailed these problems.`;
+      liveMsg(html, true); return;
+    }
+    liveMsg(""); renderLive(j); startPolling();
+  } finally { btn.disabled = false; btn.textContent = "Start and send invitations"; }
+};
+
+async function openEvent(id){ liveEvent = id; await liveTick(); startPolling(); }
+async function liveTick(){
+  if (!liveEvent || ticking) return; ticking = true; $("#ldTick").disabled = true;
+  try{
+    const j = await api("/api/live/tick", {method:"POST", headers: hdrs(true), body: JSON.stringify({event_id: liveEvent})});
+    if (!j.ok){ liveMsg(esc(j.errors.join(" ")), true); stopPolling(); return; }
+    renderLive(j);
+    if (j.closed) stopPolling();
+  } finally { ticking = false; $("#ldTick").disabled = false; }
+}
+function startPolling(){ stopPolling(); liveTimer = setInterval(liveTick, 20000); }
+function stopPolling(){ if (liveTimer) clearInterval(liveTimer); liveTimer = null; }
+$("#ldTick").onclick = liveTick;
+$("#ldReset").onclick = async () => {
+  if (!confirm(`Delete the saved state for ${liveEvent}? Emails already sent stay sent.`)) return;
+  const j = await api("/api/live/reset", {method:"POST", headers: hdrs(true), body: JSON.stringify({event_id: liveEvent})});
+  if (j.ok){ stopPolling(); clearInterval(countdown); $("#liveDash").classList.add("hidden"); liveMsg(`Deleted ${esc(liveEvent)}.`); liveEvent = null; }
+  else liveMsg(esc(j.errors.join(" ")), true);
+};
+
+function renderLive(j){
+  liveEvent = j.event.event_id;
+  $("#liveDash").classList.remove("hidden");
+  $("#ldTitle").innerHTML = `${j.closed ? "" : '<span class="live-dot"></span>'}${esc(j.event.event_id)} · ${esc(j.event.event_name)}`;
+  const offset = Date.now()/1000 - j.now;
+  clearInterval(countdown);
+  const sub = () => {
+    const left = Math.max(0, Math.round(j.close_at - (Date.now()/1000 - offset)));
+    $("#ldSub").innerHTML = j.closed
+      ? `Closed at ${hhmm(j.close_at)}. Final headcount emailed to <b>${esc(j.event.host_email)}</b> from <b>${esc(j.sender)}</b>.`
+      : `Sending from <b>${esc(j.sender)}</b> · reminders every ${j.event.reminder_gap_minutes} min · RSVPs close at ${hhmm(j.close_at)} (<b>${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}</b> left) · inbox checked every 20 s`;
+  };
+  sub(); if (!j.closed) countdown = setInterval(sub, 1000);
+  const g = j.guests;
+  const seats = j.closed ? g.reduce((a,x)=>a+(x.final_status==="ATTENDING"?x.seats:0),0) : g.reduce((a,x)=>a+(x.status==="ACCEPTED"?x.party_size:0),0);
+  const cnt = s => g.filter(x => x.status === s).length;
+  $("#ldKpis").innerHTML = [[`${seats} / ${j.event.venue_capacity}`, j.closed ? "Final headcount / capacity" : "Seats requested / capacity"],
+    [cnt("ACCEPTED"),"Said yes"],[cnt("PENDING"),"Awaiting reply"],[cnt("AWAITING_CLARIFICATION"),"Clarifying"],
+    [cnt("REFUSED")+cnt("OPTED_OUT")+cnt("UNCLEAR_FINAL"),"Not attending"],[j.emails.length,"Emails sent"]]
+    .map(([v,l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+  $("#ldGuests").innerHTML = g.map(x => {
+    const st = j.closed && x.final_status ? `<span class="pill ${x.final_status}">${x.final_status}</span>`
+      : `<span class="st ${x.status}">${STATUS_TEXT[x.status]||x.status}${x.status==="ACCEPTED"?` · ${x.party_size}`:""}</span>`;
+    const seatsCell = j.closed ? x.seats : (x.status==="ACCEPTED" ? x.party_size : "–");
+    return `<tr><td>${esc(x.guest_id)} · ${esc(x.name)} ${x.vip?'<span class="pill vip">VIP</span>':''}<div class="muted small">${esc(x.email)}${x.dietary.length?` · ${esc(x.dietary.join(", "))}`:""}</div></td><td>${st}</td><td>${seatsCell}</td><td>${x.reminders}</td></tr>`;
+  }).join("");
+  const byId = Object.fromEntries(g.map(x => [x.guest_id, x]));
+  const items = [
+    ...j.emails.map(e => ({t:e.t, html:`<span class="t">${hhmm(e.t)}</span><span class="kind ${e.to===j.event.host_email?"host":""}">Sent · ${esc(KIND(e.key))}</span><span>${esc(e.to)}</span>`})),
+    ...j.replies.map(r => ({t:r.t, html:`<span class="t">${hhmm(r.t)}</span><span class="kind host">Reply read</span><span>${esc(r.guest)} ${esc(byId[r.guest]?.name||"")}: <b>${esc(r.intent)}</b>${r.party_size?`, party of ${r.party_size}`:""}${r.dietary.length?`, ${esc(r.dietary.join(", "))}`:""}</span>`})),
+    ...j.ignored.map(a => ({t:a.t, html:`<span class="t">${hhmm(a.t)}</span><span class="kind">Ignored</span><span>${esc(a.kind==="ignored_late_reply" ? `late reply from ${a.guest}` : `email from non-guest ${a.from_||""}`)}</span>`})),
+  ].sort((a,b) => b.t - a.t);
+  $("#ldFeed").innerHTML = items.map(i => `<div>${i.html}</div>`).join("") || `<div class="muted">Nothing yet.</div>`;
+  $("#ldFinal").classList.toggle("hidden", !j.final_report);
+  if (j.final_report) $("#ldFinalBody").textContent = j.final_report;
+}
+
 init();
 </script>
 </body>
