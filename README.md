@@ -26,6 +26,16 @@ python -m venv .venv
 `simulate` runs the whole 45-minute flow offline in about a second (fake clock, scripted replies) and
 prints every email. Add `-v` to see every body, `--parser claude` to read the replies with Claude.
 
+### Hosted web app (Vercel)
+
+**https://basil-brass-rsvp-ebon.vercel.app**: upload a workbook (or use the demo event), see the validation
+result, script guest replies, and run the whole RSVP window. You get every email the system would send,
+the Final headcount, escalations and guest outcomes. It runs the same engine with a simulated clock and
+inbox, because serverless functions can't host a 45-minute email polling loop. To let the hosted page read
+replies with Claude, set `ANTHROPIC_API_KEY` in the Vercel project's environment variables.
+
+Run it locally with `flask --app app run`. Every push to `main` redeploys.
+
 ### Live run with Gmail
 
 1. Google Cloud Console → new project → enable **Gmail API** → OAuth consent screen (External, add
