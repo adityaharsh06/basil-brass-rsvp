@@ -141,8 +141,8 @@ pre.mail{font:13px/1.55 "JetBrains Mono",ui-monospace,monospace;background:var(-
 .donut-wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
 .donut{width:150px;height:150px;border-radius:50%;position:relative;flex:none;box-shadow:0 8px 18px rgba(110,88,190,.15)}
 .donut::after{content:"";position:absolute;inset:30px;border-radius:50%;background:var(--card);box-shadow:inset 0 3px 8px rgba(110,88,190,.12)}
-.donut .c{position:absolute;inset:0;display:grid;place-items:center;z-index:1;text-align:center;font:800 24px Nunito;line-height:1.1}
-.donut .c small{display:block;font:700 12px Nunito;color:var(--muted)}
+.donut .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;z-index:1;text-align:center;font:800 26px Nunito;line-height:1}
+.donut .c small{display:block;font:700 12px Nunito;color:var(--muted);line-height:1.2}
 .legend{list-style:none;margin:0;padding:0;flex:1;min-width:150px}
 .legend li{display:flex;align-items:center;gap:8px;padding:4px 0;font-weight:700;font-size:14px}
 .legend i{width:11px;height:11px;border-radius:50%;flex:none}
@@ -522,6 +522,12 @@ async function init(){
   $("#sideCardText").textContent = on ? "Gmail is connected. Real invitations will be sent." : "Not connected yet. The Simulation still works.";
   if (!on){ $("#liveOff").classList.remove("hidden"); $("#liveStart").disabled = true; $("#loadEvents").disabled = true; }
   const saved = kv.get("bb_view", sessionStorage); if (saved && VIEWS[saved]) showView(saved);
+  // A refresh must not lose a running event: reopen the last one this browser was watching.
+  const lastEvent = kv.get("bb_live_event");
+  if (on && lastEvent && $("#passcode").value){
+    liveMsg(`Reopening ${esc(lastEvent)}…`);
+    openEvent(lastEvent, false).then(() => { if (liveEvent) liveMsg(`Reopened ${esc(lastEvent)}. Replies that arrived in the meantime have been picked up.`); });
+  }
   await validate();
   setRows(demoScenario);
   ["Yes! Bringing my wife, she's vegan.","maybe, let me check my calendar","Sorry, can't make it","Please stop emailing me","Coming with my two kids"]
@@ -633,8 +639,10 @@ $("#tryText").addEventListener("keydown", e => { if (e.key === "Enter") tryParse
 
 // ================= live mode =================
 let liveFile = null, liveEvent = null, liveTimer = null, ticking = false, countdown = null;
-$("#passcode").value = kv.get("bb_passcode", sessionStorage) || "";
-$("#passcode").onchange = () => kv.set("bb_passcode", $("#passcode").value, sessionStorage);
+// Remember the passcode and the open event in this browser, so a refresh reopens the running event.
+$("#passcode").value = kv.get("bb_passcode") || "";
+$("#passcode").addEventListener("input", () => kv.set("bb_passcode", $("#passcode").value));
+const rememberEvent = id => { try { id ? localStorage.setItem("bb_live_event", id) : localStorage.removeItem("bb_live_event"); } catch(e){} };
 const hdrs = (json) => Object.assign({"X-Passcode": $("#passcode").value}, json ? {"Content-Type":"application/json"} : {});
 const STATUS_TEXT = {PENDING:"Awaiting reply", ACCEPTED:"Said yes", REFUSED:"Declined", OPTED_OUT:"Opted out",
   AWAITING_CLARIFICATION:"Clarification sent", UNCLEAR_FINAL:"Still unclear"};
@@ -669,12 +677,19 @@ $("#liveStart").onclick = async () => {
     $("#liveDash").scrollIntoView({behavior:"smooth"});
   } finally { btn.disabled = false; btn.textContent = "Start & send invitations"; }
 };
-async function openEvent(id){ liveEvent = id; await liveTick(); startPolling(); $("#liveDash").scrollIntoView({behavior:"smooth"}); }
+async function openEvent(id, scroll = true){
+  liveEvent = id; await liveTick();
+  if (liveEvent){ startPolling(); if (scroll) $("#liveDash").scrollIntoView({behavior:"smooth"}); }
+}
 async function liveTick(){
   if (!liveEvent || ticking) return; ticking = true; $("#ldTick").disabled = true;
   try{
     const j = await api("/api/live/tick", {method:"POST", headers: hdrs(true), body: JSON.stringify({event_id: liveEvent})});
-    if (!j.ok){ liveMsg(esc(j.errors.join(" ")), true); stopPolling(); return; }
+    if (!j.ok){
+      liveMsg(esc(j.errors.join(" ")), true); stopPolling();
+      if (/^No live event/.test(j.errors[0] || "")){ rememberEvent(null); liveEvent = null; }
+      return;
+    }
     renderLive(j);
     if (j.closed) stopPolling();
   } finally { ticking = false; $("#ldTick").disabled = false; }
@@ -685,11 +700,11 @@ $("#ldTick").onclick = liveTick;
 $("#ldReset").onclick = async () => {
   if (!confirm(`Delete the saved state for ${liveEvent}? Emails already sent stay sent.`)) return;
   const j = await api("/api/live/reset", {method:"POST", headers: hdrs(true), body: JSON.stringify({event_id: liveEvent})});
-  if (j.ok){ stopPolling(); clearInterval(countdown); $("#liveDash").classList.add("hidden"); liveMsg(`Deleted ${esc(liveEvent)}.`); liveEvent = null; }
+  if (j.ok){ stopPolling(); clearInterval(countdown); $("#liveDash").classList.add("hidden"); liveMsg(`Deleted ${esc(liveEvent)}.`); liveEvent = null; rememberEvent(null); }
   else liveMsg(esc(j.errors.join(" ")), true);
 };
 function renderLive(j){
-  liveEvent = j.event.event_id;
+  liveEvent = j.event.event_id; rememberEvent(liveEvent);
   $("#liveDash").classList.remove("hidden");
   $("#ldTitle").innerHTML = `${j.closed ? "" : '<span class="live-dot"></span>'}${esc(j.event.event_id)} · ${esc(j.event.event_name)}`;
   const offset = Date.now()/1000 - j.now;
