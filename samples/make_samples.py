@@ -21,7 +21,7 @@ DEMO_GUESTS = [
     ("G011", "Isha Banerjee", "isha.b@example.com", "No"),
     ("G012", "Dev Malhotra", "dev.malhotra@example.com", "No"),
 ]
-DEMO_EVENT = ("EV-01", "Annual Client Dinner", 10, "host@example.com", 15, 45)
+DEMO_EVENT = ("EV-01", "Annual Client Dinner", 10, "host@example.com", 15, 45, "Formal dinner")
 
 
 def write(name, guests=DEMO_GUESTS, event=DEMO_EVENT, sheets=("Guests", "Event"), guest_hdr=GUEST_HDR):
@@ -32,7 +32,8 @@ def write(name, guests=DEMO_GUESTS, event=DEMO_EVENT, sheets=("Guests", "Event")
         for g in guests:
             ws.append(list(g))
     if "Event" in sheets:
-        ws = wb.create_sheet("Event"); ws.append(EVENT_HDR)
+        # optional 7th value = theme (picks the tap-survey questions)
+        ws = wb.create_sheet("Event"); ws.append(EVENT_HDR + (["theme"] if event and len(event) > 6 else []))
         if event:
             ws.append(list(event))
     wb.save(HERE / name)
@@ -41,12 +42,12 @@ def write(name, guests=DEMO_GUESTS, event=DEMO_EVENT, sheets=("Guests", "Event")
 if __name__ == "__main__":
     write("demo_event.xlsx")
     # Live demo: replace the emails with real inboxes you can reply from (not the sending Gmail account).
-    # 3 seats, reminders every 2 min, RSVPs close after 6 min.
+    # 3 seats, reminders every 2 min, RSVPs close after 6 min, birthday-party survey.
     write("live_demo_event.xlsx",
           guests=[("G001", "Guest One (VIP)", "replace-with-real-inbox-1@example.com", "Yes"),
                   ("G002", "Guest Two", "replace-with-real-inbox-2@example.com", "No"),
                   ("G003", "Guest Three", "replace-with-real-inbox-3@example.com", "No")],
-          event=("LIVE-01", "Live Demo Dinner", 3, "replace-with-host-inbox@example.com", 2, 6))
+          event=("LIVE-01", "Live Demo Party", 3, "replace-with-host-inbox@example.com", 2, 6, "Birthday party"))
     write("bad_missing_sheet.xlsx", sheets=("Guests",))
     write("bad_empty_guests.xlsx", guests=[])
     write("bad_guest_no_email.xlsx", guests=DEMO_GUESTS[:2] + [("G003", "Priya Nair", "", "No")])

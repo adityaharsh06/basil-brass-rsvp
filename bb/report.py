@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .models import ATTENDING
+from .themes import summary_counts
 
 
 def build_final_report(event, guests: list, states: dict) -> str:
@@ -25,6 +26,16 @@ def build_final_report(event, guests: list, states: dict) -> str:
             lines.append(f"{label}: {n}")
     else:
         lines.append("None")
+    # Extra sections from the tap survey, after the brief's required format (attending guests only).
+    attending = [(g, states[g.guest_id]) for g in guests if states[g.guest_id].final_status == ATTENDING]
+    allergies = [(g, s.allergies) for g, s in attending if s.allergies]
+    if allergies:
+        lines += ["", "ALLERGIES (check with the kitchen):"]
+        lines += [f"{g.guest_id} {g.name}: {a}" for g, a in allergies]
+    counts = summary_counts(getattr(event, "theme", "general"), [s.answers for _, s in attending if s.answers])
+    if counts:
+        lines += ["", "GUEST CHOICES (from the RSVP survey):"]
+        lines += [f"{label}: " + ", ".join(f"{opt} {n}" for opt, n in opts) for label, opts in counts]
     return "\n".join(lines) + "\n"
 
 

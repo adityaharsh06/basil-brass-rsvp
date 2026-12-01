@@ -39,6 +39,7 @@ class Event:
     host_email: str
     reminder_gap_minutes: int
     rsvp_window_minutes: int
+    theme: str = "general"   # optional workbook column; picks the survey questions (see themes.py)
 
     @property
     def tag(self) -> str:
@@ -61,6 +62,9 @@ class GuestState:
     last_message_id: Optional[str] = None     # RFC Message-ID for In-Reply-To
     final_status: Optional[str] = None
     seats: int = 0
+    via: str = ""                             # "email" or "survey": how the latest answer arrived
+    answers: dict = field(default_factory=dict)  # tap answers from the survey (theme questions)
+    allergies: str = ""                       # the survey's one free-text field
 
     @property
     def do_not_contact(self) -> bool:
@@ -71,7 +75,8 @@ class GuestState:
 
     @classmethod
     def from_dict(cls, d: dict) -> "GuestState":
-        return cls(**d)
+        known = cls.__dataclass_fields__
+        return cls(**{k: v for k, v in d.items() if k in known})
 
 
 @dataclass

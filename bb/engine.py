@@ -25,6 +25,7 @@ from .models import (ACCEPTED, ATTENDING, AWAITING_CLARIFICATION, DECLINED, NO_R
                      REFUSED, UNCLEAR_FINAL, WAITLISTED, GuestState, InboundMessage)
 from .report import build_final_report
 from .store import FileStore
+from .themes import dietary_of, theme_spec
 
 log = logging.getLogger(__name__)
 MAX_REMINDERS = 2
@@ -52,8 +53,9 @@ class PolicyViolation(RuntimeError):
 
 class RSVPEngine:
     def __init__(self, event, guests, mailer, parser, clock=None, state_dir: str | Path = "runs",
-                 strict_order: bool = False, store=None):
+                 strict_order: bool = False, store=None, survey_link=None):
         self.event = event
+        self.survey_link = survey_link  # guest -> personal survey URL (None: emails carry no link)
         self.guests = list(guests)
         self.by_id = {g.guest_id: g for g in self.guests}
         self.by_email = {g.email.lower(): g for g in self.guests}
@@ -115,7 +117,10 @@ class RSVPEngine:
                         "party_size": self.states[g.guest_id].party_size, "seats": self.states[g.guest_id].seats,
                         "dietary": self.states[g.guest_id].dietary,
                         "reminders": self.states[g.guest_id].reminders_sent,
-                        "clarified": self.states[g.guest_id].clarification_sent} for g in self.guests],
+                        "clarified": self.states[g.guest_id].clarification_sent,
+                        "via": self.states[g.guest_id].via, "answers": self.states[g.guest_id].answers,
+                        "allergies": self.states[g.guest_id].allergies} for g in self.guests],
+            "theme": theme_spec(self.event.theme),
             "emails": [{"t": a["t"], "key": a["key"], "to": a["to"], "subject": a["subject"]} for a in sent],
             "replies": [a for a in audit if a["kind"] == "reply"],
             "ignored": [a for a in audit if a["kind"].startswith("ignored")],
@@ -165,6 +170,7 @@ class RSVPEngine:
             if self.started_at is None:
                 self._start()
             self._process_replies()
+            self._process_surveys()
             now = self.clock.now()
             if now >= self.close_at:
                 self._close()
@@ -184,7 +190,10 @@ class RSVPEngine:
         self._save()
         self._audit("start", guests=len(self.guests), close_at=self.close_at)
         for g in self.guests:
-            self._send_guest(f"invite:{g.guest_id}", g, T.initial_invite(self.event, g, self.close_at))
+            self._send_guest(f"invite:{g.guest_id}", g, T.initial_invite(self.event, g, self.close_at, self._link(g)))
+
+    def _link(self, guest):
+        return self.survey_link(guest) if self.survey_link else None
 
     # ------------------------------------------------------------------ replies
     def _process_replies(self):
@@ -212,6 +221,8 @@ class RSVPEngine:
         self._audit("reply", guest=guest.guest_id, intent=interp.intent, party_size=interp.party_size,
                     dietary=interp.dietary, parser=getattr(self.parser, "name", "?"), reasoning=interp.reasoning)
 
+        if interp.intent in ("opt_out", "no"):
+            st.via, st.answers, st.allergies = "email", {}, ""
         if interp.intent == "opt_out":
             st.status, st.party_size, st.dietary = OPTED_OUT, 0, []
         elif interp.intent == "no":
@@ -220,7 +231,7 @@ class RSVPEngine:
             if st.status != ACCEPTED:
                 st.accepted_at = m.received_at  # queue position = when they said yes
             changed = (st.party_size, st.dietary) != (interp.party_size, interp.dietary)
-            st.status, st.party_size, st.dietary = ACCEPTED, interp.party_size, interp.dietary
+            st.status, st.party_size, st.dietary, st.via = ACCEPTED, interp.party_size, interp.dietary, "email"
             if changed:
                 self._send_guest(f"ack:{guest.guest_id}:{m.message_id}", guest,
                                  T.acknowledgement(self.event, guest, st.party_size, st.dietary))
@@ -236,6 +247,56 @@ class RSVPEngine:
                 st.status = UNCLEAR_FINAL  # still unclear after one clarification -> not attending
         self._save()
 
+    # ------------------------------------------------------------------ survey answers
+    def _process_surveys(self):
+        """Apply tap-survey answers. They are already structured, so no AI is involved and they are
+        never ambiguous; otherwise they follow exactly the same rules as an email reply."""
+        pending = getattr(self.store, "pending_surveys", None)
+        if pending is None:
+            return
+        now = self.clock.now()
+        for s in pending():
+            sid = f"survey:{s['id']}"
+            if s.get("t", 0) > now:
+                continue  # (simulation) not submitted yet
+            if sid not in self.processed:
+                self.processed.add(sid)
+                guest = self.by_id.get(s.get("guest_id"))
+                if guest is None:
+                    self._audit("ignored_unknown_survey", guest=s.get("guest_id"))
+                elif s["t"] >= self.close_at:
+                    self._audit("ignored_late_reply", guest=guest.guest_id, via="survey")
+                else:
+                    self._handle_survey(guest, s["answers"], s["t"], sid)
+                self._save()
+            self.store.ack_survey(s["id"])
+
+    def _handle_survey(self, guest, answers: dict, t: float, sid: str):
+        st = self.states[guest.guest_id]
+        if st.first_reply_at is None:
+            st.first_reply_at = t
+        yes = answers.get("attending") == "yes"
+        dietary = dietary_of(answers) if yes else []
+        party = answers.get("party_size", 0) if yes else 0
+        self._audit("reply", guest=guest.guest_id, intent="yes" if yes else "no", party_size=party,
+                    dietary=dietary, parser="survey", reasoning="Tap survey", answers=answers)
+        if not yes:
+            st.status, st.party_size, st.dietary, st.answers, st.allergies = REFUSED, 0, [], {}, ""
+            st.via = "survey"
+            self._save()
+            return
+        if st.status != ACCEPTED:
+            st.accepted_at = t
+        allergies = answers.get("allergies", "")
+        changed = (st.party_size, st.dietary, st.answers, st.allergies) != (party, dietary, answers, allergies)
+        st.status, st.party_size, st.dietary, st.answers, st.allergies = ACCEPTED, party, dietary, answers, allergies
+        st.via = "survey"
+        if changed:
+            self._send_guest(f"ack:{guest.guest_id}:{sid}", guest,
+                             T.acknowledgement(self.event, guest, party, dietary, allergies=allergies,
+                                               link=self._link(guest)))
+        self._save()
+
     # ------------------------------------------------------------------ reminders
     def _send_reminders(self, now: float):
         gap = self.event.reminder_gap_minutes * 60
@@ -245,7 +306,8 @@ class RSVPEngine:
                 continue
             if st.last_contact_at is not None and now - st.last_contact_at >= gap:
                 n = st.reminders_sent + 1
-                if self._send_guest(f"reminder{n}:{g.guest_id}", g, T.reminder(self.event, g, self.close_at, n)):
+                if self._send_guest(f"reminder{n}:{g.guest_id}", g,
+                                    T.reminder(self.event, g, self.close_at, n, self._link(g))):
                     st.reminders_sent = n
                     self._save()
 

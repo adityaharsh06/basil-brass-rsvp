@@ -17,10 +17,23 @@ def _fmt_time(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).strftime("%I:%M %p").lstrip("0")
 
 
-def initial_invite(event, guest, close_at: float) -> str:
+def _survey_block(link: str | None) -> str:
+    if not link:
+        return ""
+    return f"""
+>> RSVP in under a minute, just a few taps:
+   {link}
+
+"""
+
+
+def initial_invite(event, guest, close_at: float, link: str | None = None) -> str:
+    how = ("Or, if you prefer, simply reply to this email" if link else "Please reply to this email")
     return f"""Dear {guest.name},
 
-You're invited to {event.event_name}. Please reply to this email by {_fmt_time(close_at)} today and tell us:
+You're invited to {event.event_name}. Please let us know by {_fmt_time(close_at)} today.
+{_survey_block(link)}
+{how} and tell us:
 
   1. Will you be attending? (yes / no)
   2. Will you be bringing anyone? If so, how many people?
@@ -34,14 +47,15 @@ Basil & Brass Events
 """
 
 
-def reminder(event, guest, close_at: float, n: int) -> str:
+def reminder(event, guest, close_at: float, n: int, link: str | None = None) -> str:
     lead = "A quick reminder" if n == 1 else "A final reminder"
+    how = "Or just reply with" if link else "Just reply with"
     return f"""Dear {guest.name},
 
 {lead}: we haven't yet heard whether you'll be joining us at {event.event_name}.
 RSVPs close at {_fmt_time(close_at)} today.
-
-Just reply with:
+{_survey_block(link)}
+{how}:
   - yes or no,
   - how many people you're bringing (if any), and
   - any dietary requirements.
@@ -67,16 +81,18 @@ Basil & Brass Events
 """
 
 
-def acknowledgement(event, guest, party_size: int, dietary: list) -> str:
+def acknowledgement(event, guest, party_size: int, dietary: list, allergies: str = "", link: str | None = None) -> str:
     who = "just you" if party_size == 1 else f"{party_size} people (you + {party_size - 1})"
     diet = ", ".join(dietary) if dietary else "none noted"
+    extra = f"\n  - Allergies: {allergies}" if allergies else ""
+    fix = (f"use your RSVP link again ({link}) or reply to this email" if link else "just reply to this email")
     return f"""Dear {guest.name},
 
 Thank you! We've noted your RSVP for {event.event_name}:
   - Seats requested: {who}
-  - Dietary requirements: {diet}
+  - Dietary requirements: {diet}{extra}
 
-Seating is confirmed when RSVPs close; we'll email you then. If anything above is wrong, just reply to this email.
+Seating is confirmed when RSVPs close; we'll email you then. If anything above is wrong, {fix}.
 
 Warm regards,
 Basil & Brass Events

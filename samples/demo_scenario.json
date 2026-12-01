@@ -1,18 +1,18 @@
 {
-  "description": "Capacity 10, 12 guests. Exercises plus-ones, maybe->clarification, still-unclear, opt-out, decline, VIP priority over earlier repliers, waitlist, and a silent VIP escalation.",
+  "description": "Capacity 10, 12 guests. Exercises plus-ones, maybe->clarification, still-unclear, opt-out, decline, VIP priority over earlier repliers, waitlist, a silent VIP escalation, and two guests answering by tap survey.",
   "replies": [
     {"minute": 2,  "guest_id": "G002", "body": "Yes! I'll be there, bringing my wife. She's vegetarian."},
     {"minute": 3,  "guest_id": "G003", "body": "Sorry, can't make it this time. Have a great evening."},
     {"minute": 4,  "guest_id": "G005", "body": "Coming with my two kids. All three of us eat everything."},
     {"minute": 5,  "guest_id": "G006", "body": "Maybe, let me check my calendar."},
     {"minute": 6,  "guest_id": "G008", "body": "Please stop emailing me."},
-    {"minute": 9,  "guest_id": "G009", "body": "Yes, coming alone. I'm vegan."},
+    {"minute": 9,  "guest_id": "G009", "survey": {"attending": "yes", "party_size": 1, "people": [{"diet": "Vegan", "main": "Chef's vegan plate"}], "party": {}, "allergies": ""}},
     {"minute": 12, "guest_id": "G006", "body": "Still not sure, depends on my flight."},
     {"minute": 18, "guest_id": "G010", "body": "Count me in, plus one. No dietary restrictions."},
     {"minute": 20, "guest_id": "G011", "body": "Hmm, might try to come."},
     {"minute": 22, "guest_id": "G001", "body": "Yes, I'll attend with my husband. I'm Jain."},
     {"minute": 25, "guest_id": "G011", "body": "Yes, confirmed - just me. Gluten free please."},
-    {"minute": 31, "guest_id": "G007", "body": "Yes, coming. Nut allergy."},
+    {"minute": 31, "guest_id": "G007", "survey": {"attending": "yes", "party_size": 2, "people": [{"diet": "No restrictions", "main": "Fish"}, {"diet": "Vegetarian", "main": "Paneer tikka"}], "party": {}, "allergies": "Tree nuts (severe)"}},
     {"minute": 44, "guest_id": "G012", "body": "Yes I'll come with a colleague."},
     {"minute": 50, "guest_id": "G002", "body": "Actually can I bring one more?"}
   ]

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bb import templates as T  # noqa: E402
+from bb import themes  # noqa: E402
 from bb.engine import FakeClock, RealClock, RSVPEngine  # noqa: E402
 from bb.models import Event, Guest  # noqa: E402
 from bb.loader import format_errors, load_workbook  # noqa: E402
@@ -144,8 +145,10 @@ def simulate():
             return jsonify(_rejection(res))
         clock = FakeClock()
         mailer = FakeMailer(clock)
+        # In the simulation the survey link opens a preview of the themed survey (nothing is saved).
+        preview = f"{_base_url()}/rsvp-preview/{res.event.theme}"
         engine = RSVPEngine(res.event, res.guests, mailer, parser, clock, state_dir=td / "state",
-                            strict_order=strict)
+                            strict_order=strict, survey_link=lambda g: preview)
         by_id = {g.guest_id: g for g in res.guests}
         start = clock.now()
         skipped = []
@@ -155,6 +158,14 @@ def simulate():
                 minute = float(r.get("minute", 0))
             except (TypeError, ValueError):
                 minute = -1
+            if g is not None and minute >= 0 and isinstance(r.get("survey"), dict):
+                try:  # a scripted tap-survey answer instead of an email
+                    answers = themes.validate_answers(res.event.theme, r["survey"])
+                except themes.AnswerError:
+                    skipped.append(r)
+                    continue
+                engine.store.add_survey(g.guest_id, answers, start + minute * 60)
+                continue
             body = str(r.get("body", ""))[:4000]
             if g is None or minute < 0 or not body.strip():
                 skipped.append(r)
@@ -174,8 +185,11 @@ def simulate():
         states = [{"guest_id": g.guest_id, "name": g.name, "vip": g.vip,
                    "status": engine.states[g.guest_id].final_status, "seats": engine.states[g.guest_id].seats,
                    "dietary": engine.states[g.guest_id].dietary,
-                   "reminders": engine.states[g.guest_id].reminders_sent} for g in res.guests]
+                   "reminders": engine.states[g.guest_id].reminders_sent, "via": engine.states[g.guest_id].via,
+                   "answers": engine.states[g.guest_id].answers,
+                   "allergies": engine.states[g.guest_id].allergies} for g in res.guests]
         return jsonify({"ok": True, "event": res.event.__dict__, "emails": emails, "final_report": engine.final_report,
+                        "theme": themes.theme_spec(res.event.theme), "survey_preview": preview,
                         "states": states, "interpretations": interpretations,
                         "ignored": len(ignored), "skipped": len(skipped), "parser": parser.name})
 
@@ -230,8 +244,96 @@ def _live_engine(mailer, store):
     setup = store.setup
     event = Event(**setup["event"])
     guests = [Guest(**g) for g in setup["guests"]]
+    base = setup.get("base_url")
     return RSVPEngine(event, guests, mailer, get_parser(setup.get("parser", "rules")), RealClock(),
-                      store=store, strict_order=setup.get("strict_order", False))
+                      store=store, strict_order=setup.get("strict_order", False),
+                      survey_link=_link_maker(base, event.event_id) if base else None)
+
+
+# ============================================================================
+# TAP SURVEY - each guest gets a personal link; answers go into a small Gmail draft
+# that the next dashboard tick applies (same rules as an email reply).
+# ============================================================================
+def _survey_secret() -> bytes:
+    return (os.environ.get("SURVEY_SECRET") or os.environ.get("GMAIL_REFRESH_TOKEN") or "local-dev").encode()
+
+
+def _link_maker(base: str, event_id: str):
+    return lambda g: f"{base}/rsvp/{event_id}/{g.guest_id}?k={themes.sign(_survey_secret(), event_id, g.guest_id)}"
+
+
+def _base_url() -> str:
+    host = request.host
+    scheme = "http" if host.split(":")[0] in ("localhost", "127.0.0.1") else "https"
+    return f"{scheme}://{host}"
+
+
+def _survey_page(cfg: dict, status: int = 200):
+    html = (ROOT / "web" / "survey.html").read_text(encoding="utf-8")
+    data = json.dumps(cfg, ensure_ascii=False).replace("</", "<\\/")
+    resp = app.response_class(html.replace("/*__SURVEY__*/null", data), status=status, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+def _survey_context(event_id: str, guest_id: str, token: str):
+    """(store, setup, guest) for a valid personal link, else raises LiveError."""
+    if not themes.verify(_survey_secret(), event_id, guest_id, token):
+        raise LiveError("This RSVP link isn't valid. Please use the link from your invitation email.", 404)
+    if not GmailMailer.env_configured():
+        raise LiveError("RSVPs aren't open on this site.", 503)
+    store = GmailDraftStore(_mailer().service, event_id)
+    if not store.exists:
+        raise LiveError("This event is no longer taking RSVPs.", 404)
+    setup = store.setup
+    guest = next((g for g in setup["guests"] if g["guest_id"] == guest_id), None)
+    if guest is None:
+        raise LiveError("This RSVP link isn't valid.", 404)
+    return store, setup, guest
+
+
+def _window_closed(store) -> bool:
+    st = store.load() or {}
+    return bool(st.get("closed")) or (st.get("close_at") is not None and RealClock().now() >= st["close_at"])
+
+
+@app.get("/rsvp/<event_id>/<guest_id>")
+def survey_page(event_id, guest_id):
+    # Opening the link only SHOWS the form (email scanners open links); nothing is recorded until Submit.
+    try:
+        store, setup, guest = _survey_context(event_id, guest_id, request.args.get("k", ""))
+    except LiveError as e:
+        return _survey_page({"error": str(e)}, e.status)
+    ev = setup["event"]
+    prev = ((store.load() or {}).get("states", {}).get(guest_id) or {})
+    return _survey_page({
+        "mode": "live", "event_id": event_id, "guest_id": guest_id, "token": request.args.get("k", ""),
+        "event_name": ev["event_name"], "guest_name": guest["name"], "theme": themes.theme_spec(ev.get("theme", "general")),
+        "close_at": (store.load() or {}).get("close_at"), "closed": _window_closed(store),
+        "answered": prev.get("via") == "survey", "previous": prev.get("answers") or None,
+    })
+
+
+@app.get("/rsvp-preview/<theme>")
+def survey_preview(theme):
+    key = themes.resolve_theme(theme) or "general"
+    return _survey_page({"mode": "preview", "event_name": request.args.get("event", "Annual Client Dinner")[:80],
+                         "guest_name": "Neha Joshi", "theme": themes.theme_spec(key), "closed": False})
+
+
+@app.post("/api/rsvp/<event_id>/<guest_id>")
+def survey_submit(event_id, guest_id):
+    data = request.get_json(silent=True) or {}
+    store, setup, guest = _survey_context(event_id, guest_id, data.get("k", ""))
+    if _window_closed(store):
+        raise LiveError("Sorry, RSVPs for this event have closed.", 409)
+    try:
+        answers = themes.validate_answers(setup["event"].get("theme", "general"), data.get("answers"))
+    except themes.AnswerError as e:
+        raise LiveError(str(e), 400)
+    store.add_survey(guest_id, answers, RealClock().now())
+    return jsonify({"ok": True, "answers": answers})
 
 
 def _snapshot(engine, mailer):
@@ -272,6 +374,7 @@ def live_start():
         "guests": [g.__dict__ for g in res.guests],
         "parser": request.form.get("parser", "rules"),
         "strict_order": request.form.get("strict_order") == "true",
+        "base_url": _base_url(),  # for each guest's personal survey link
     })
     engine = _live_engine(mailer, store)
     engine.tick()  # sends the invitations

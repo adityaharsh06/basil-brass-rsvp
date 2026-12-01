@@ -130,6 +130,26 @@ tr:last-child td{border-bottom:none}
 .NO_REPLY{background:var(--rose);color:var(--rose-ink)}
 .PENDING{background:var(--sky);color:var(--sky-ink)}
 .vip{background:var(--violet-soft);color:#6a52d4}
+.pill.via{background:var(--peach);color:var(--peach-ink)}
+.pill.allergy{background:var(--rose);color:var(--rose-ink)}
+
+/* survey insights */
+.ins-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.ins-emoji{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:24px;background:var(--card-2);flex:none}
+.ins-head h3{margin:0}
+.ins-head .sub{margin:0}
+.ins-head .btn{margin-left:auto}
+.ins{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.ins .box{background:var(--card-2);border-radius:var(--r-sm);padding:14px 16px}
+.ins .box h4{margin:0 0 10px;font:800 14px Nunito}
+.hb{display:grid;grid-template-columns:auto 1fr auto;gap:8px 10px;align-items:center}
+.hb .lab{font-weight:700;font-size:13px;white-space:nowrap}
+.hb .track{height:12px;border-radius:99px;background:#fff;overflow:hidden;min-width:40px}
+.hb .fill{height:100%;border-radius:99px}
+.hb .n{font-weight:800;font-size:13px;text-align:right}
+.alg{display:flex;flex-direction:column;gap:8px}
+.alg div{background:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:600}
+.alg b{display:block;font-size:13px}
 
 .alert{border-radius:var(--r-sm);padding:14px 16px;margin:14px 0 0;font-weight:600}
 .alert.bad{background:var(--rose);color:var(--rose-ink)}.alert.ok{background:var(--mint);color:var(--mint-ink)}
@@ -298,6 +318,7 @@ footer{color:var(--faint);font-size:13px;text-align:center;padding:18px 0 4px}
         </section>
         <section class="card"><h3>RSVP breakdown</h3><p class="sub">Where every guest stands right now.</p><div id="ldDonut"></div></section>
       </div>
+      <section class="card mb" id="ldInsights"></section>
       <div class="grid g2">
         <section class="card"><h3>Activity</h3><p class="sub">Emails sent and replies read, newest first.</p><div class="feed" id="ldFeed"></div></section>
         <section class="card"><h3>Final headcount</h3><p class="sub" id="ldFinalSub">Emailed to the host when RSVPs close.</p><pre class="mail" id="ldFinalBody">Waiting for the window to close…</pre></section>
@@ -349,6 +370,7 @@ footer{color:var(--faint);font-size:13px;text-align:center;padding:18px 0 4px}
           <section class="card"><h3>Dietary requirements</h3><p class="sub">Seated guests only.</p><div id="simBars"></div></section>
         </div>
       </div>
+      <section class="card mb" id="simInsights"></section>
       <div class="grid g2 mb">
         <section class="card"><h3>Guest outcomes</h3><div class="scroll"><table><thead><tr><th>Guest</th><th>Status</th><th>Seats</th><th>Rem.</th></tr></thead><tbody id="outcomes"></tbody></table></div></section>
         <section class="card"><h3>How each reply was read</h3><div class="scroll"><table><thead><tr><th>Min</th><th>Guest</th><th>Intent</th><th>Party</th><th>Dietary</th></tr></thead><tbody id="interps"></tbody></table></div></section>
@@ -507,7 +529,37 @@ function bars(counts){
   return `<div class="bars">${entries.map(([k,n],i) => `<div class="bar"><div class="n">${n}</div><div class="b" style="height:${Math.max(8, n/max*100)}%;background:${colors[i%6]}"></div><div class="x" title="${esc(k)}">${esc(k)}</div></div>`).join("")}</div>`;
 }
 function guestRow(x, i, status, seats){
-  return `<tr><td><div class="who">${mini(x.name, i)}<div><div style="font-weight:700">${esc(x.name)} ${x.vip?'<span class="pill vip">VIP</span>':''}</div><div class="muted small">${esc(x.guest_id)}${x.email?` · ${esc(x.email)}`:""}${x.dietary?.length?` · ${esc(x.dietary.join(", "))}`:""}</div></div></div></td><td>${status}</td><td style="font-weight:800">${seats}</td><td>${x.reminders}</td></tr>`;
+  const tags = `${x.vip?'<span class="pill vip">VIP</span>':''} ${x.via==="survey"?'<span class="pill via">via survey</span>':''} ${x.allergies?`<span class="pill allergy" title="${esc(x.allergies)}">⚠ allergy</span>`:''}`;
+  return `<tr><td><div class="who">${mini(x.name, i)}<div><div style="font-weight:700">${esc(x.name)} ${tags}</div><div class="muted small">${esc(x.guest_id)}${x.email?` · ${esc(x.email)}`:""}${x.dietary?.length?` · ${esc(x.dietary.join(", "))}`:""}</div></div></div></td><td>${status}</td><td style="font-weight:800">${seats}</td><td>${x.reminders}</td></tr>`;
+}
+
+// Survey insights: built from the tap answers of the guests who are coming.
+const HB_COLORS = ["#a793f0","#f4a3b8","#f5cd5f","#8fb2f0","#7ccf9d","#f7b07a"];
+function hbars(rows){
+  if (!rows.length) return `<p class="muted small" style="margin:0">No answers yet.</p>`;
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  return `<div class="hb">${rows.map(([k,n],i) => `<span class="lab">${esc(k)}</span><span class="track"><span class="fill" style="display:block;width:${Math.max(6, n/max*100)}%;background:${HB_COLORS[i%6]}"></span></span><span class="n">${n}</span>`).join("")}</div>`;
+}
+function insights(theme, guests, coming, previewUrl){
+  if (!theme) return "";
+  const going = guests.filter(coming);
+  const sets = going.filter(x => x.answers && x.answers.attending === "yes").map(x => x.answers);
+  const bySurvey = guests.filter(x => x.via === "survey").length, byEmail = guests.filter(x => x.via === "email").length;
+  const boxes = [];
+  // dietary per person (survey answers and email replies both feed this)
+  const diet = {}; going.forEach(x => (x.dietary||[]).forEach(d => diet[d] = (diet[d]||0)+1));
+  boxes.push(`<div class="box"><h4>🥗 Dietary needs</h4>${hbars(Object.entries(diet).sort((a,b)=>b[1]-a[1]))}</div>`);
+  theme.questions.forEach(q => {
+    const c = Object.fromEntries(q.options.map(o => [o, 0]));
+    sets.forEach(a => (q.scope === "person" ? (a.people||[]).map(p => p[q.id]) : [(a.party||{})[q.id]]).forEach(v => { if (v in c) c[v]++; }));
+    boxes.push(`<div class="box"><h4>${esc(q.label)}</h4>${hbars(Object.entries(c).filter(([,n]) => n))}</div>`);
+  });
+  const alg = going.filter(x => x.allergies);
+  boxes.push(`<div class="box"><h4>⚠ Allergies</h4>${alg.length ? `<div class="alg">${alg.map(x => `<div><b>${esc(x.name)}</b>${esc(x.allergies)}</div>`).join("")}</div>` : `<p class="muted small" style="margin:0">None reported.</p>`}</div>`);
+  return `<div class="ins-head"><span class="ins-emoji">${theme.emoji}</span><div><h3>Guest choices · ${esc(theme.label)}</h3>
+    <p class="sub">From the guests who are coming. ${bySurvey} answered by tap survey, ${byEmail} by email.</p></div>
+    ${previewUrl ? `<a class="btn soft small" href="${esc(previewUrl)}" target="_blank" rel="noopener">Preview the survey</a>` : ""}</div>
+    <div class="ins">${boxes.join("")}</div>`;
 }
 
 // ================= config =================
@@ -553,15 +605,29 @@ async function validate(){
   refreshGuestSelects();
 }
 function guestOptions(sel){ return guests.map(g => `<option value="${esc(g.guest_id)}" ${g.guest_id===sel?"selected":""}>${esc(g.guest_id)} · ${esc(g.name)}${g.vip?" (VIP)":""}</option>`).join(""); }
+function surveyText(s){
+  if (s.attending !== "yes") return "Tapped: not coming";
+  const bits = [`coming, party of ${s.party_size}`];
+  const diets = (s.people||[]).map(p => p.diet).filter(d => d && d !== "No restrictions"); if (diets.length) bits.push(diets.join(", "));
+  (s.people||[]).forEach(p => Object.entries(p).forEach(([k,v]) => { if (k !== "diet") bits.push(v); }));
+  Object.values(s.party||{}).forEach(v => bits.push(v));
+  if (s.allergies) bits.push(`allergy: ${s.allergies}`);
+  return `Tapped: ${bits.join(" · ")}`;
+}
 function addRow(r = {minute: 5, guest_id: guests[0]?.guest_id, body: ""}){
   const tr = document.createElement("tr");
-  tr.innerHTML = `<td><input type="number" min="0" step="1" value="${esc(r.minute)}"></td><td><select>${guestOptions(r.guest_id)}</select></td><td><textarea rows="1">${esc(r.body)}</textarea></td><td><button class="x-btn" type="button" title="Remove reply" aria-label="Remove reply">✕</button></td>`;
+  const reply = r.survey ? `<div class="small" style="font-weight:700"><span class="pill via">tap survey</span> ${esc(surveyText(r.survey))}</div>` : `<textarea rows="1">${esc(r.body)}</textarea>`;
+  tr.innerHTML = `<td><input type="number" min="0" step="1" value="${esc(r.minute)}"></td><td><select>${guestOptions(r.guest_id)}</select></td><td>${reply}</td><td><button class="x-btn" type="button" title="Remove reply" aria-label="Remove reply">✕</button></td>`;
+  if (r.survey) tr._survey = r.survey;
   tr.querySelector("button").onclick = () => tr.remove();
   $("#rows").appendChild(tr);
 }
 function setRows(list){ $("#rows").innerHTML = ""; list.forEach(addRow); }
 function refreshGuestSelects(){ document.querySelectorAll("#rows tr").forEach(tr => { const s = tr.querySelector("select"); const v = s.value; s.innerHTML = guestOptions(v); }); }
-function readRows(){ return [...document.querySelectorAll("#rows tr")].map(tr => ({minute: Number(tr.querySelector("input").value), guest_id: tr.querySelector("select").value, body: tr.querySelector("textarea").value})); }
+function readRows(){ return [...document.querySelectorAll("#rows tr")].map(tr => {
+  const base = {minute: Number(tr.querySelector("input").value), guest_id: tr.querySelector("select").value};
+  return tr._survey ? {...base, survey: tr._survey} : {...base, body: tr.querySelector("textarea").value};
+}); }
 
 async function run(){
   const btn = $("#run"); btn.disabled = true; btn.textContent = "Running…";
@@ -592,6 +658,8 @@ function render(r){
   $("#simDonut").innerHTML = donut(counts, total, "seated");
   const diet = {}; r.states.filter(s => s.status === "ATTENDING").forEach(s => s.dietary.forEach(d => diet[d] = (diet[d]||0)+1));
   $("#simBars").innerHTML = bars(diet);
+  $("#simInsights").innerHTML = insights(r.theme, r.states, s => s.status === "ATTENDING", r.survey_preview);
+  $("#simInsights").classList.toggle("hidden", !r.theme);
   $("#outcomes").innerHTML = r.states.map((s,i) => guestRow(s, i, `<span class="pill ${s.status}">${s.status}</span>`, s.seats)).join("");
   $("#interps").innerHTML = r.interpretations.map(i => `<tr><td>${i.minute}</td><td>${esc(i.guest_id)}</td><td><span class="pill ${({yes:"ATTENDING",no:"DECLINED",maybe:"WAITLISTED",opt_out:"NO_REPLY"})[i.intent]}">${esc(i.intent)}</span></td><td>${i.party_size||"–"}</td><td>${esc(i.dietary.join(", ")||"–")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No replies.</td></tr>`;
   const kinds = [...new Set(r.emails.map(e => e.kind))];
@@ -732,11 +800,14 @@ function renderLive(j){
   }).join("");
   const counts = {}; g.forEach(x => { const k = j.closed && x.final_status ? x.final_status : x.status; counts[k] = (counts[k]||0)+1; });
   $("#ldDonut").innerHTML = donut(counts, seats, j.closed ? "seated" : "requested");
+  $("#ldInsights").innerHTML = insights(j.theme, g, x => j.closed ? x.final_status === "ATTENDING" : x.status === "ACCEPTED",
+    j.theme ? `/rsvp-preview/${encodeURIComponent(j.theme.key)}?event=${encodeURIComponent(j.event.event_name)}` : "");
+  $("#ldInsights").classList.toggle("hidden", !j.theme);
   const byId = Object.fromEntries(g.map(x => [x.guest_id, x]));
   const bub = (bg, fg, ic) => `<span class="bub" style="background:${bg};color:${fg}">${ic}</span>`;
   const items = [
     ...j.emails.map(e => ({t:e.t, html:`${e.to===j.event.host_email ? bub("var(--violet-soft)","#6a52d4",ICON.mail) : bub("var(--sky)","var(--sky-ink)",ICON.mail)}<div class="tx"><b>${esc(KIND(e.key))}</b> sent to ${esc(e.to)}<div class="tm">${hhmm(e.t)}</div></div>`})),
-    ...j.replies.map(r => ({t:r.t, html:`${bub("var(--mint)","var(--mint-ink)",ICON.reply)}<div class="tx"><b>${esc(byId[r.guest]?.name||r.guest)}</b> replied: <span class="pill ${({yes:"ATTENDING",no:"DECLINED",maybe:"WAITLISTED",opt_out:"NO_REPLY"})[r.intent]}">${esc(r.intent)}</span>${r.party_size?` · party of ${r.party_size}`:""}${r.dietary.length?` · ${esc(r.dietary.join(", "))}`:""}<div class="tm">${hhmm(r.t)}</div></div>`})),
+    ...j.replies.map(r => ({t:r.t, html:`${bub("var(--mint)","var(--mint-ink)",ICON.reply)}<div class="tx"><b>${esc(byId[r.guest]?.name||r.guest)}</b> ${r.parser === "survey" ? "answered the survey" : "replied"}: <span class="pill ${({yes:"ATTENDING",no:"DECLINED",maybe:"WAITLISTED",opt_out:"NO_REPLY"})[r.intent]}">${esc(r.intent)}</span>${r.party_size?` · party of ${r.party_size}`:""}${r.dietary.length?` · ${esc(r.dietary.join(", "))}`:""}<div class="tm">${hhmm(r.t)}</div></div>`})),
     ...j.ignored.map(a => ({t:a.t, html:`${bub("#eeebf6","var(--muted)",ICON.ban)}<div class="tx">Ignored ${esc(a.kind==="ignored_late_reply" ? `late reply from ${a.guest}` : `email from non-guest ${a.from_||""}`)}<div class="tm">${hhmm(a.t)}</div></div>`})),
   ].sort((a,b) => b.t - a.t);
   $("#ldFeed").innerHTML = items.map(i => `<div class="it">${i.html}</div>`).join("") || `<p class="muted">Nothing yet.</p>`;

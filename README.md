@@ -19,7 +19,7 @@ Excel ──► validate ──► invite all ──► read replies (Claude) �
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python samples\make_samples.py          # builds demo + broken workbooks
-.venv\Scripts\python -m pytest -q                     # 63 tests, one per rule in the brief
+.venv\Scripts\python -m pytest -q                     # 84 tests, one per rule in the brief
 .venv\Scripts\python main.py simulate samples\demo_event.xlsx samples\demo_scenario.json
 ```
 
@@ -73,6 +73,29 @@ Notes:
 The first run opens a browser to sign in. Guests must reply from a different mailbox than the sending
 account. Stopping with Ctrl+C is safe: state is saved after every email, and re-running resumes without
 sending anything twice.
+
+## Tap RSVP survey (party themes)
+
+Every invitation and reminder now carries a **personal link** to a one-minute survey, as well as the
+usual "or just reply to this email". Guests can answer either way.
+
+- **Themes.** Add an optional `theme` column to the Event sheet: `General event`, `Formal dinner`,
+  `Cocktail evening`, `Garden party / BBQ`, `Birthday party` or `Corporate event` (blank = General).
+  Each survey asks the same core questions (coming? how many? dietary needs **per person**) plus one or
+  two theme questions, e.g. main course for a dinner, drink of choice for cocktails, cake flavour for a
+  birthday. An unknown theme is reported to the host like any other workbook problem.
+- **Tap only.** Every answer is a fixed option, except an optional allergies box. So survey answers need
+  no AI and can never be ambiguous; they skip the clarification step entirely.
+- **Same rules as email.** A survey answer goes through the same state machine: "No" means never emailed
+  again, the latest answer before close wins, capacity and VIP priority apply, late answers are ignored.
+- **Safe links.** Each link is signed for one guest (HMAC), so a forwarded link can't answer for someone
+  else. Opening a link only shows the form (email scanners open links); only Submit records an answer.
+- **No database.** A submitted survey is parked in its own Gmail draft `[BB-SURVEY] <event> <guest>`;
+  the next dashboard tick applies it and deletes the draft, so it never races with the state draft.
+- **Output.** The dashboard shows a *Guest choices* card (dietary needs, each theme question, allergies)
+  and marks guests who answered "via survey". The Final headcount keeps the brief's exact format and adds
+  `ALLERGIES` and `GUEST CHOICES` sections after it, so the caterer gets meal counts too.
+- `/rsvp-preview/<theme>` shows any theme's survey without saving anything (the Simulation's emails link there).
 
 ## How each rule is enforced
 
@@ -143,8 +166,10 @@ bb/engine.py          state machine (invites, replies, reminders, close), persis
 bb/allocation.py      capacity / VIP / reply-order seating
 bb/report.py          Final headcount body
 bb/templates.py       every email's subject + text
+bb/themes.py          party themes, tap-survey questions, answer checks, personal links
+web/survey.html       the guest's one-minute RSVP survey
 bb/mailer.py          Gmail API, fake mailer for tests, console mailer
 samples/              demo workbook + scenario, broken workbooks, the course template
-tests/                63 tests
+tests/                84 tests
 runs/<EVENT>/         live state.json, audit_log.jsonl, final_headcount.txt
 ```

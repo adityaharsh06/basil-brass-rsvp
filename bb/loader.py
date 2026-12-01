@@ -14,6 +14,7 @@ from typing import Optional
 import openpyxl
 
 from .models import Event, Guest
+from .themes import resolve_theme, theme_names
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 GUEST_COLUMNS = ["guest_id", "name", "email", "vip"]
@@ -55,8 +56,8 @@ def _find_sheet(wb, name: str):
     return None
 
 
-def _read_table(ws, required: list, sheet_label: str, errors: list):
-    """Return list of (row_number, {col: value}) for non-blank rows."""
+def _read_table(ws, required: list, sheet_label: str, errors: list, optional: tuple = ()):
+    """Return list of (row_number, {col: value}) for non-blank rows (optional columns read if present)."""
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         errors.append(f"Sheet '{sheet_label}' is empty (no header row).")
@@ -67,10 +68,11 @@ def _read_table(ws, required: list, sheet_label: str, errors: list):
         errors.append(f"Sheet '{sheet_label}' is missing column(s): {', '.join(missing)}.")
         return []
     idx = {c: header.index(c) for c in required}
+    idx.update({c: header.index(c) for c in optional if c in header})
     out = []
     for n, r in enumerate(rows[1:], start=2):
         values = {c: (r[i] if i < len(r) else None) for c, i in idx.items()}
-        if all(_clean(v) == "" for v in values.values()):
+        if all(_clean(values[c]) == "" for c in required):
             continue  # skip fully blank rows
         out.append((n, values))
     return out
@@ -115,7 +117,7 @@ def load_workbook(path: str | Path) -> LoadResult:
     event = None
     if event_ws is not None:
         n_hdr = len(res.errors)
-        rows = _read_table(event_ws, EVENT_COLUMNS, "Event", res.errors)
+        rows = _read_table(event_ws, EVENT_COLUMNS, "Event", res.errors, optional=("theme",))
         if not rows and len(res.errors) == n_hdr:
             res.errors.append("Sheet 'Event' has no event row.")
         elif len(rows) > 1:
@@ -151,8 +153,13 @@ def load_workbook(path: str | Path) -> LoadResult:
                     res.errors.append(
                         f"Event: rsvp_window_minutes ({win}) is over {MAX_WINDOW_MINUTES}; the final headcount "
                         f"is expected within two hours of upload.")
+            theme_raw = _clean(ev.get("theme"))
+            theme = resolve_theme(theme_raw)
+            if theme is None:
+                res.errors.append(f"Event: unknown theme '{theme_raw}'. Use one of: {theme_names()} "
+                                  f"(or leave it blank).")
             if len(res.errors) == n_before:
-                event = Event(event_id, event_name, cap, host_email, gap, win)
+                event = Event(event_id, event_name, cap, host_email, gap, win, theme)
 
     # ---------- Guests sheet ----------
     guests = []

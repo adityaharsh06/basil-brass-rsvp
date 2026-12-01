@@ -18,6 +18,7 @@ from bb.engine import FakeClock, RealClock, RSVPEngine
 from bb.loader import format_errors, load_workbook
 from bb.mailer import ConsoleMailer, FakeMailer
 from bb.parser import ClaudeParser, RuleParser
+from bb.themes import validate_answers
 
 ROOT = Path(__file__).resolve().parent
 
@@ -96,11 +97,17 @@ def cmd_simulate(a):
     sf = state_dir / res.event.event_id
     for f in ("state.json", "audit_log.jsonl", "final_headcount.txt"):
         (sf / f).unlink(missing_ok=True)
+    for f in (sf / "surveys").glob("*.json") if (sf / "surveys").exists() else []:
+        f.unlink()
     engine = RSVPEngine(res.event, res.guests, mailer, pick_parser(a.parser), clock, state_dir=state_dir,
                         strict_order=a.strict_order)
     start = clock.now()
     for r in scenario["replies"]:
-        mailer.deliver(by_id[r["guest_id"]].email, r["body"], at=start + r["minute"] * 60)
+        if "survey" in r:  # a tap-survey answer instead of an email
+            answers = validate_answers(res.event.theme, r["survey"])
+            engine.store.add_survey(r["guest_id"], answers, start + r["minute"] * 60)
+        else:
+            mailer.deliver(by_id[r["guest_id"]].email, r["body"], at=start + r["minute"] * 60)
     minute = 0
     while not engine.tick():
         clock.advance(minutes=1)

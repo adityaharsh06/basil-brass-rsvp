@@ -12,11 +12,13 @@ import base64
 import email
 import email.policy
 import json
+import uuid
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional
 
 STATE_PREFIX = "[BB-STATE]"
+SURVEY_PREFIX = "[BB-SURVEY]"
 MAX_AUDIT = 2000
 
 
@@ -46,6 +48,22 @@ class FileStore:
             return []
         return [json.loads(line) for line in self.log_file.read_text(encoding="utf-8").splitlines() if line]
 
+    # -- survey inbox: one small JSON file per submitted survey
+    def add_survey(self, guest_id: str, answers: dict, t: float) -> str:
+        sid = uuid.uuid4().hex[:12]
+        d = self.dir / "surveys"
+        d.mkdir(exist_ok=True)
+        (d / f"{sid}.json").write_text(json.dumps({"id": sid, "guest_id": guest_id, "answers": answers, "t": t}),
+                                       encoding="utf-8")
+        return sid
+
+    def pending_surveys(self) -> list:
+        d = self.dir / "surveys"
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("*.json"))] if d.exists() else []
+
+    def ack_survey(self, sid: str):
+        (self.dir / "surveys" / f"{sid}.json").unlink(missing_ok=True)
+
     def flush(self):
         pass
 
@@ -64,6 +82,7 @@ class GmailDraftStore:
         self.draft_id: Optional[str] = None
         self.payload = {"setup": None, "state": None, "audit": []}
         self.dirty = False
+        self._acked: list = []
         self._read()
 
     # -- Gmail plumbing
@@ -111,12 +130,53 @@ class GmailDraftStore:
     def read_audit(self) -> list:
         return list(self.payload.get("audit", []))
 
+    # -- survey inbox. Each submitted survey is its own small draft, so a guest submitting
+    # never touches (or races with) the state draft. The next tick reads, applies, then deletes them.
+    @property
+    def survey_prefix(self) -> str:
+        return f"{SURVEY_PREFIX} {self.event_id} "
+
+    def add_survey(self, guest_id: str, answers: dict, t: float) -> str:
+        msg = EmailMessage()
+        msg["Subject"] = self.survey_prefix + guest_id
+        msg.set_content(json.dumps({"guest_id": guest_id, "answers": answers, "t": t}, ensure_ascii=False))
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        return self.service.users().drafts().create(userId="me", body={"message": {"raw": raw}}).execute()["id"]
+
+    def pending_surveys(self) -> list:
+        out, token = [], None
+        while True:
+            resp = self.service.users().drafts().list(userId="me", q='subject:"BB-SURVEY"', pageToken=token).execute()
+            for d in resp.get("drafts", []):
+                subject, body = _draft_payload(self.service, d["id"])
+                if subject and subject.startswith(self.survey_prefix):
+                    try:
+                        out.append({"id": d["id"], **json.loads(body)})
+                    except ValueError:
+                        pass
+            token = resp.get("nextPageToken")
+            if not token:
+                return sorted(out, key=lambda s: s.get("t", 0))
+
+    def ack_survey(self, sid: str):
+        self._acked.append(sid)  # deleted only after the state recording it has been written
+
     def flush(self):
         if self.dirty:
             self._write()
             self.dirty = False
+        while self._acked:
+            sid = self._acked.pop()
+            try:
+                self.service.users().drafts().delete(userId="me", id=sid).execute()
+            except Exception:  # already gone; the id is in `processed`, so it is skipped next time anyway
+                pass
 
     def delete(self):
+        for s in self.pending_surveys():
+            self.ack_survey(s["id"])
+        self.dirty = False
+        self.flush()
         if self.draft_id:
             self.service.users().drafts().delete(userId="me", id=self.draft_id).execute()
             self.draft_id = None

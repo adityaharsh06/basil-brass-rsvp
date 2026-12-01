@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RSVP · Basil &amp; Brass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{--accent:#6d4fe0;--soft:#efeaff;--ink:#231d3a;--muted:#6f6889;--line:#ebe7f5;--card:#fff;--bg:#f7f5fc}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:Nunito,system-ui,sans-serif;color:var(--ink);background:var(--bg);
+  background-image:radial-gradient(circle at 15% 0%,var(--soft) 0,transparent 45%),radial-gradient(circle at 100% 30%,var(--soft) 0,transparent 40%);
+  min-height:100vh;-webkit-font-smoothing:antialiased}
+.wrap{max-width:560px;margin:0 auto;padding:22px 16px 120px}
+.brand{font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center;margin-bottom:14px}
+.hero{background:var(--card);border-radius:26px;padding:26px 22px 22px;text-align:center;box-shadow:0 14px 40px rgba(60,40,120,.10);position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0 0 auto 0;height:8px;background:var(--accent)}
+.emoji{width:78px;height:78px;border-radius:50%;display:grid;place-items:center;font-size:40px;margin:6px auto 12px;background:var(--soft)}
+.theme-tag{display:inline-block;font-weight:800;font-size:12px;padding:4px 12px;border-radius:99px;background:var(--soft);color:var(--accent)}
+h1{font-size:26px;line-height:1.2;margin:10px 0 6px;font-weight:900}
+.hi{font-size:17px;font-weight:700;margin:4px 0}
+.tag{color:var(--muted);margin:2px 0 0;font-weight:600}
+.closes{margin-top:12px;font-size:13px;font-weight:700;color:var(--muted)}
+.preview{background:#fff6d6;color:#7a5b00;border-radius:14px;padding:10px 14px;font-weight:700;font-size:14px;margin-bottom:14px;text-align:center}
+.q{background:var(--card);border-radius:22px;padding:20px;margin-top:14px;box-shadow:0 8px 24px rgba(60,40,120,.07);animation:in .25s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.quiet .q{animation:none}
+.q h2{font-size:17px;margin:0 0 12px;font-weight:800;display:flex;align-items:center;gap:10px}
+.num{width:26px;height:26px;border-radius:50%;background:var(--soft);color:var(--accent);display:grid;place-items:center;font-size:13px;font-weight:900;flex:none}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{border:2px solid var(--line);background:#fff;border-radius:18px;padding:16px 10px;font:800 15px Nunito;color:var(--ink);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:6px;transition:.15s}
+.tile span{font-size:28px}
+.tile:hover{border-color:var(--accent)}
+.tile[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:2px solid var(--line);background:#fff;border-radius:99px;padding:9px 15px;font:700 14px Nunito;color:var(--ink);cursor:pointer;transition:.15s;min-height:42px}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.person{border:1.5px dashed var(--line);border-radius:18px;padding:14px;margin-top:10px}
+.person:first-of-type{margin-top:0}
+.who{display:flex;align-items:center;gap:10px;font-weight:800;margin-bottom:10px}
+.av{width:30px;height:30px;border-radius:50%;background:var(--soft);color:var(--accent);display:grid;place-items:center;font-weight:900;font-size:13px}
+.sub{font-size:13px;font-weight:800;color:var(--muted);margin:12px 0 7px;text-transform:uppercase;letter-spacing:.04em}
+.sub:first-of-type{margin-top:0}
+input[type=text]{width:100%;border:2px solid var(--line);border-radius:14px;padding:13px 14px;font:600 15px Nunito;color:var(--ink);outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+.hint{font-size:13px;color:var(--muted);margin-top:6px;font-weight:600}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
+.bar .in{max-width:560px;margin:0 auto}
+.go{width:100%;border:0;border-radius:18px;padding:16px;font:900 17px Nunito;color:#fff;background:var(--accent);cursor:pointer;box-shadow:0 10px 24px color-mix(in srgb,var(--accent) 35%,transparent);transition:.15s}
+.go:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.left{text-align:center;font-size:13px;font-weight:700;color:var(--muted);margin-top:7px}
+.err{background:#ffe9ec;color:#a3243b;border-radius:14px;padding:12px 14px;font-weight:700;margin-top:14px}
+.done{text-align:center}
+.tick{width:84px;height:84px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:44px;margin:4px auto 14px;animation:pop .4s ease}
+@keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.1)}100%{transform:scale(1)}}
+.sum{text-align:left;background:var(--soft);border-radius:16px;padding:14px 16px;margin:16px 0 4px}
+.sum div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-weight:700}
+.sum div span:first-child{color:var(--muted)}
+.link{background:none;border:0;color:var(--accent);font:800 15px Nunito;cursor:pointer;margin-top:12px;text-decoration:underline}
+.hidden{display:none!important}
+.foot{text-align:center;color:var(--muted);font-size:12px;font-weight:600;margin-top:22px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="bar hidden" id="bar"><div class="in"><button class="go" id="go" type="button" disabled>Send my RSVP</button><div class="left" id="left"></div></div></div>
+<script>
+const CFG = /*__SURVEY__*/null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const app = $("#app");
+const T = (CFG && CFG.theme) || {questions:[], diet_options:["No restrictions"], max_party:5, emoji:"✨", label:"Event"};
+if (T.accent){ document.documentElement.style.setProperty("--accent", T.accent); document.documentElement.style.setProperty("--soft", T.soft); }
+const first = n => String(n || "").trim().split(/\s+/)[0] || "there";
+const hhmm = t => new Date(t*1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+const personQs = T.questions.filter(q => q.scope === "person"), partyQs = T.questions.filter(q => q.scope === "party");
+
+// ---- state
+const S = {attending:null, party_size:null, people:[], party:{}, allergies:""};
+function person(){ const p = {diet: T.diet_options[0]}; return p; }
+function setParty(n){ while (S.people.length < n) S.people.push(person()); S.people.length = n; S.party_size = n; }
+if (CFG && CFG.previous && CFG.previous.attending){
+  Object.assign(S, JSON.parse(JSON.stringify(CFG.previous)));
+  if (S.attending === "no"){ S.party_size = null; S.people = []; }
+}
+
+function hero(){
+  const closes = CFG.close_at && !CFG.closed ? `<div class="closes">⏰ Please answer by ${hhmm(CFG.close_at)}</div>` : "";
+  return `${CFG.mode === "preview" ? '<div class="preview">Preview of the guest survey · answers are not saved</div>' : ""}
+  <div class="hero"><div class="emoji">${T.emoji}</div><span class="theme-tag">${esc(T.label)}</span>
+  <h1>${esc(CFG.event_name)}</h1><p class="hi">Hi ${esc(first(CFG.guest_name))} 👋</p><p class="tag">${esc(T.tagline || "")}</p>${closes}</div>`;
+}
+const chip = (group, val, on, label) => `<button type="button" class="chip" data-g="${esc(group)}" data-v="${esc(val)}" aria-pressed="${on}">${esc(label ?? val)}</button>`;
+
+function render(){
+  if (!CFG || CFG.error){ $("#bar").classList.add("hidden");
+    app.innerHTML = `<div class="brand">Basil &amp; Brass Events</div><div class="hero"><div class="emoji">✉️</div><h1>Link not available</h1><p class="tag">${esc(CFG && CFG.error || "Something went wrong.")}</p></div>`; return; }
+  if (CFG.closed){ $("#bar").classList.add("hidden");
+    app.innerHTML = `<div class="brand">Basil &amp; Brass Events</div>${hero()}<div class="q done"><h2 style="justify-content:center">RSVPs have closed</h2><p class="tag">Thank you. If you need to change something, please contact the host directly.</p></div>`; return; }
+  let n = 1, h = `<div class="brand">Basil &amp; Brass Events</div>${hero()}`;
+  if (CFG.answered) h += `<div class="preview" style="margin-top:14px;background:var(--soft);color:var(--accent)">You've already answered. Sending again updates your RSVP.</div>`;
+  h += `<div class="q"><h2><span class="num">${n++}</span>Will you be joining us?</h2><div class="big">
+    <button type="button" class="tile" data-g="attending" data-v="yes" aria-pressed="${S.attending==="yes"}"><span>🎉</span>Yes, I'll be there</button>
+    <button type="button" class="tile" data-g="attending" data-v="no" aria-pressed="${S.attending==="no"}"><span>💌</span>Sorry, can't make it</button></div></div>`;
+  if (S.attending === "yes"){
+    h += `<div class="q"><h2><span class="num">${n++}</span>How many people, including you?</h2><div class="chips">` +
+      Array.from({length:T.max_party}, (_, i) => chip("party_size", i+1, S.party_size === i+1, i === 0 ? "Just me" : String(i+1))).join("") + `</div></div>`;
+    if (S.party_size){
+      h += `<div class="q"><h2><span class="num">${n++}</span>${S.party_size > 1 ? "A little about each person" : "A little about you"}</h2>`;
+      S.people.forEach((p, i) => {
+        h += `<div class="person"><div class="who"><span class="av">${i ? i+1 : esc(first(CFG.guest_name)[0].toUpperCase())}</span>${i ? `Guest ${i+1}` : "You"}</div>
+          <div class="sub">Dietary needs</div><div class="chips">${T.diet_options.map(o => chip(`diet:${i}`, o, p.diet === o)).join("")}</div>`;
+        personQs.forEach(q => { h += `<div class="sub">${esc(q.label)}</div><div class="chips">${q.options.map(o => chip(`p:${i}:${q.id}`, o, p[q.id] === o)).join("")}</div>`; });
+        h += `</div>`;
+      });
+      h += `</div>`;
+      partyQs.forEach(q => {
+        h += `<div class="q"><h2><span class="num">${n++}</span>${esc(q.label)}</h2><div class="chips">${q.options.map(o => chip(`party:${q.id}`, o, S.party[q.id] === o)).join("")}</div></div>`;
+      });
+      h += `<div class="q"><h2><span class="num">${n++}</span>Any allergies? <small style="color:var(--muted);font-weight:700">(optional)</small></h2>
+        <input type="text" id="allergies" maxlength="160" placeholder="e.g. peanuts, shellfish" value="${esc(S.allergies)}">
+        <div class="hint">Only if someone in your party has an allergy. Leave blank otherwise.</div></div>`;
+    }
+  }
+  h += `<div id="err"></div><div class="foot">Your answers go only to the event host.</div>`;
+  app.innerHTML = h;
+  app.querySelectorAll("[data-g]").forEach(b => b.onclick = () => pick(b.dataset.g, b.dataset.v));
+  const a = $("#allergies"); if (a) a.oninput = () => { S.allergies = a.value; };
+  $("#bar").classList.toggle("hidden", S.attending === null);
+  status();
+}
+
+function pick(g, v){
+  if (g === "attending"){ S.attending = v; if (v === "yes" && !S.party_size) setParty(1); }
+  else if (g === "party_size") setParty(Number(v));
+  else if (g.startsWith("diet:")) S.people[+g.split(":")[1]].diet = v;
+  else if (g.startsWith("p:")){ const [, i, id] = g.split(":"); S.people[+i][id] = v; }
+  else if (g.startsWith("party:")) S.party[g.split(":")[1]] = v;
+  app.classList.add("quiet");  // no fade-in replay on every tap
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+
+function missing(){
+  if (S.attending === "no") return 0;
+  if (S.attending !== "yes" || !S.party_size) return 1;
+  let m = 0;
+  S.people.forEach(p => personQs.forEach(q => { if (!p[q.id]) m++; }));
+  partyQs.forEach(q => { if (!S.party[q.id]) m++; });
+  return m;
+}
+function status(){
+  const m = missing();
+  $("#go").disabled = m > 0;
+  $("#go").textContent = S.attending === "no" ? "Send my reply" : "Send my RSVP";
+  $("#left").textContent = m ? `${m} more tap${m > 1 ? "s" : ""} to go` : "All set, takes a second to send";
+}
+
+function payload(){
+  if (S.attending === "no") return {attending:"no"};
+  return {attending:"yes", party_size:S.party_size, people:S.people, party:S.party, allergies:(S.allergies||"").trim()};
+}
+
+$("#go").onclick = async () => {
+  const btn = $("#go"); btn.disabled = true; btn.textContent = "Sending…";
+  const answers = payload();
+  try{
+    if (CFG.mode !== "preview"){
+      const r = await fetch(`/api/rsvp/${encodeURIComponent(CFG.event_id)}/${encodeURIComponent(CFG.guest_id)}`,
+        {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({k: CFG.token, answers})});
+      const j = await r.json().catch(() => ({ok:false, errors:["Couldn't reach the server. Please try again."]}));
+      if (!j.ok){ $("#err").innerHTML = `<div class="err">${esc((j.errors||["Something went wrong."]).join(" "))}</div>`; status(); return; }
+    }
+    done(answers);
+  } catch(e){ $("#err").innerHTML = `<div class="err">Couldn't reach the server. Please try again.</div>`; status(); }
+};
+
+function done(a){
+  $("#bar").classList.add("hidden"); window.scrollTo(0, 0);
+  let rows = "";
+  if (a.attending === "yes"){
+    rows += `<div><span>Coming</span><span>Yes, ${a.party_size === 1 ? "just you" : a.party_size + " people"}</span></div>`;
+    const diets = a.people.map(p => p.diet).filter(d => d !== T.diet_options[0]);
+    rows += `<div><span>Dietary</span><span>${esc(diets.length ? diets.join(", ") : "No restrictions")}</span></div>`;
+    personQs.forEach(q => rows += `<div><span>${esc(q.label)}</span><span>${esc(a.people.map(p => p[q.id]).join(", "))}</span></div>`);
+    partyQs.forEach(q => rows += `<div><span>${esc(q.label)}</span><span>${esc(a.party[q.id])}</span></div>`);
+    if (a.allergies) rows += `<div><span>Allergies</span><span>${esc(a.allergies)}</span></div>`;
+  }
+  const yes = a.attending === "yes";
+  app.innerHTML = `<div class="brand">Basil &amp; Brass Events</div>${CFG.mode === "preview" ? '<div class="preview">Preview · nothing was saved</div>' : ""}
+    <div class="hero done"><div class="tick">✓</div><h1>${yes ? "You're on the list!" : "Thanks for letting us know"}</h1>
+    <p class="tag">${yes ? "We'll email you to confirm your seat when RSVPs close." : "We'll miss you. You won't receive any more emails about this event."}</p>
+    ${rows ? `<div class="sum">${rows}</div>` : ""}
+    ${CFG.close_at ? `<p class="hint">You can change your answers until ${hhmm(CFG.close_at)}.</p>` : ""}
+    <button class="link" type="button" id="edit">Change my answers</button></div>`;
+  $("#edit").onclick = () => { CFG.answered = CFG.mode !== "preview"; render(); };
+}
+render();
+</script>
+</body>
+</html>
