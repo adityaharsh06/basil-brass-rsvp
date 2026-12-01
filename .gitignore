@@ -7,3 +7,4 @@ validation_errors.txt
 __pycache__/
 .venv/
 .pytest_cache/
+brag-output/

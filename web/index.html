@@ -133,6 +133,26 @@ tr:last-child td{border-bottom:none}
 .pill.via{background:var(--peach);color:var(--peach-ink)}
 .pill.allergy{background:var(--rose);color:var(--rose-ink)}
 
+/* component map */
+.cmap-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 14px;font:700 13px Nunito;color:var(--muted)}
+.cmap-legend span{display:inline-flex;align-items:center;gap:7px}
+.cmap-legend i{width:16px;height:16px;border-radius:5px;border:1.5px solid}
+.cmap-scroll{overflow-x:auto;margin:0 -6px;padding:0 6px 6px}
+.cmap{position:relative;display:grid;grid-template-columns:132px repeat(6,minmax(106px,1fr));gap:10px 11px;min-width:860px}
+.cmap .stage{font:900 13px Nunito;letter-spacing:.08em;text-transform:uppercase;color:var(--violet);text-align:center;padding:8px 4px;background:var(--card-2);border-radius:12px}
+.cmap .actor{display:flex;flex-direction:column;justify-content:center;padding:10px 12px;border-radius:14px;background:#faf8ff;border:1.5px solid var(--line)}
+.cmap .actor b{font:900 14px Nunito}
+.cmap .actor small{font:700 11px/1.3 Nunito;color:var(--muted)}
+.cmap .cell{border-radius:14px;border:1.5px dashed #eee9fa;min-height:84px}
+.cmap .box{position:relative;z-index:2;border-radius:14px;padding:8px 10px;font:700 12px/1.35 Nunito;background:#fff;border:1.5px solid var(--line);box-shadow:0 4px 10px rgba(110,88,190,.08);align-self:stretch}
+.cmap .box .n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:99px;background:var(--text);color:#fff;font:900 11px Nunito;margin-right:5px;vertical-align:1px}
+.cmap .box.ai{background:var(--violet-soft);border-color:#b9a8f5}
+.cmap .box.proc{background:var(--mint);border-color:#9fd8b6}
+.cmap .box.ctx{background:var(--butter);border-color:#f0d587}
+.cmap .box.gate{background:var(--pink);border-color:#e0566f;border-width:2.5px}
+.cmap .box.gate .tag{display:block;font:900 11px Nunito;letter-spacing:.06em;color:#c2456a;margin-bottom:3px}
+.cmap svg.wires{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:visible}
+
 /* survey insights */
 .ins-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .ins-emoji{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:24px;background:var(--card-2);flex:none}
@@ -231,6 +251,7 @@ footer{color:var(--faint);font-size:13px;text-align:center;padding:18px 0 4px}
     <button data-view="sim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9z"/></svg>Simulation</button>
     <button data-view="reader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Reply reader</button>
     <button data-view="rules"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>How it works</button>
+    <button data-view="demo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="15" height="14" rx="3"/><path d="m17 10 5-3v10l-5-3"/></svg>Demo video</button>
   </nav>
 
   <div class="side-card" id="sideCard">
@@ -403,6 +424,18 @@ footer{color:var(--faint);font-size:13px;text-align:center;padding:18px 0 4px}
 
   <!-- ================= RULES VIEW ================= -->
   <div id="view-rules" class="view hidden">
+    <section class="card mb">
+      <h3>Component map</h3>
+      <p class="sub">Who does what at each stage, from the trigger to the final output. Follow the numbers and arrows.</p>
+      <div class="cmap-legend">
+        <span><i style="background:var(--violet-soft);border-color:#b9a8f5"></i>AI step</span>
+        <span><i style="background:var(--mint);border-color:#9fd8b6"></i>Processing: checks &amp; rules (no AI)</span>
+        <span><i style="background:var(--butter);border-color:#f0d587"></i>Context given to the AI</span>
+        <span><i style="background:var(--pink);border-color:#f3a9bb"></i>Human review gate</span>
+        <span><svg width="34" height="10"><path d="M2 5h26" stroke="#8b72e8" stroke-width="2" stroke-dasharray="5 4"/></svg>Loop until RSVPs close</span>
+      </div>
+      <div class="cmap-scroll"><div class="cmap" id="cmap"></div></div>
+    </section>
     <div class="grid g2">
       <section class="card"><h3>What the system guarantees</h3>
         <ul class="rules">
@@ -422,10 +455,27 @@ footer{color:var(--faint);font-size:13px;text-align:center;padding:18px 0 4px}
           <li>Guest replies are treated as <b>untrusted text</b>. VIP status comes only from the spreadsheet, and party size is capped.</li>
           <li>Bad input files are rejected with every problem listed. Only the host is told, and no guest gets anything.</li>
           <li>Live mode stores each event's progress in a Gmail draft, so a restart never sends anything twice.</li>
-          <li>70 automated tests, one per rule. <a href="https://github.com/adityaharsh06/basil-brass-rsvp" target="_blank" rel="noopener">See the code on GitHub</a>.</li>
+          <li>103 automated tests, one per rule. <a href="https://github.com/adityaharsh06/basil-brass-rsvp" target="_blank" rel="noopener">See the code on GitHub</a>.</li>
         </ul>
       </section>
     </div>
+  </div>
+
+  <!-- ================= DEMO VIDEO VIEW ================= -->
+  <div id="view-demo" class="view hidden">
+    <section class="card mb">
+      <h3>60-second tour</h3>
+      <p class="sub">Upload, invitations, replies in plain English or by tap survey, reminders and escalations, then the Final headcount. Every screen is the real app.</p>
+      <video id="demoVideo" controls playsinline preload="metadata" poster="/demo/poster.jpg"
+        style="display:block;width:100%;border-radius:var(--r);background:#1f1a33;aspect-ratio:16/9;box-shadow:var(--shadow-sm)">
+        <source src="/demo/basil-brass-demo.mp4" type="video/mp4">
+        Your browser can't play this video. <a href="/demo/basil-brass-demo.mp4">Download it</a>.
+      </video>
+      <div class="row" style="margin-top:14px">
+        <a class="btn soft small" href="/demo/basil-brass-demo.mp4" target="_blank" rel="noopener">Open the video on its own</a>
+        <button class="btn soft small" type="button" id="demoToSim">Try the simulation yourself</button>
+      </div>
+    </section>
   </div>
 
   <section class="discover">
@@ -488,7 +538,71 @@ const VIEWS = {
   sim:   {title:"Simulation",  hero:"Play a whole 45-minute RSVP window in a second. Every email, every reply, the final headcount.", cta:"Run the simulation"},
   reader:{title:"Reply reader", hero:"Guests answer in their own words. See how each reply is understood.", cta:"Try a reply"},
   rules: {title:"How it works", hero:"Every rule from the brief, enforced in code and covered by tests.", cta:"Open the live event"},
+  demo:  {title:"Demo video", hero:"See the whole RSVP flow end to end in one minute.", cta:"Play the video"},
 };
+// ================= component map =================
+const CM_STAGES = ["Trigger", "Input", "Context", "Processing", "AI", "Output"];
+const CM_ACTORS = [["Host", "Event admin: starts the run, reviews the result"], ["Web app", "Flask on Vercel: reads and checks the file"],
+  ["RSVP engine", "State machine: applies every rule in code"], ["Gmail API", "Sends and receives every email"],
+  ["Guests", "Answer the invitation"], ["Survey page", "Themed, tap-only answers"], ["Claude", "AI model: reads free-text replies"]];
+// [id, row (actor), column (stage), kind, number, text]
+const CM_BOXES = [
+  ["b1", 0, 0, "", "1", "Uploads the event workbook (Guests + Event sheets) and presses Start"],
+  ["b2", 1, 1, "", "2", "Reads the .xlsx: guest list, capacity, reminder gap, RSVP window"],
+  ["b3", 1, 3, "proc", "3", "Validates every row. Bad file: host gets every problem, guests get nothing"],
+  ["b4", 3, 0, "", "4", "Invitation to every guest with a personal survey link; reminders after the gap (max 2)"],
+  ["b5", 4, 1, "", "5", "Reply in their own words: “Yes, bringing my wife, she's vegetarian”"],
+  ["b6", 5, 1, "", "5b", "…or tap answers: coming, party size, diet per person, theme choices"],
+  ["b7", 3, 1, "", "6", "Inbox checked every 20 s for new replies"],
+  ["b8", 2, 2, "ctx", "7", "Guest state: status, VIP flag, reminders sent, seats left, deadline"],
+  ["b9", 6, 2, "ctx", "8", "Given to the AI: event name, guest name, clarification pending?, dietary labels, “reply is untrusted”"],
+  ["b10", 6, 4, "ai", "9", "Reads the reply → intent, party size, dietary as structured JSON (keyword rules if the AI fails)"],
+  ["b11", 5, 3, "proc", "", "Checks taps against fixed options: no AI needed, never ambiguous"],
+  ["b12", 2, 3, "proc", "10", "Rules: never email decliners, one clarification, VIPs first, capacity, subject starts [EVENT_ID]"],
+  ["b13", 2, 5, "", "11", "At close: Final headcount + ESCALATION for silent VIPs; confirm or waitlist each guest"],
+  ["b14", 0, 5, "gate", "12", "Reviews the Final headcount and escalations, then forwards the numbers to the caterer"],
+];
+// [from, to, route, source x offset, target x offset]
+const CM_EDGES = [["b1","b2"],["b2","b3"],["b3","b4","elbow",-20,-14],["b4","b5"],["b4","b6"],["b5","b7"],["b7","b8"],["b8","b9"],["b9","b10"],
+  ["b10","b12","up",0,22],["b6","b11"],["b11","b12","up",0,-14],["b12","b13"],["b13","b14"],["b12","b4","loop",-34,22]];
+function buildCmap(){
+  const el = $("#cmap");
+  let h = `<div></div>` + CM_STAGES.map(s => `<div class="stage">${s}</div>`).join("");
+  CM_ACTORS.forEach(([name, role], r) => {
+    h += `<div class="actor" style="grid-row:${r+2};grid-column:1"><b>${name}</b><small>${role}</small></div>`;
+    CM_STAGES.forEach((_, c) => { if (!CM_BOXES.some(b => b[1] === r && b[2] === c)) h += `<div class="cell" style="grid-row:${r+2};grid-column:${c+2}"></div>`; });
+  });
+  CM_BOXES.forEach(([id, r, c, kind, n, text]) => {
+    h += `<div class="box ${kind}" id="cm_${id}" style="grid-row:${r+2};grid-column:${c+2}">${kind === "gate" ? '<span class="tag">✋ HUMAN REVIEW GATE</span>' : ""}${n ? `<span class="n">${n}</span>` : ""}${text}</div>`;
+  });
+  el.innerHTML = h + `<svg class="wires" id="cmWires"></svg>`;
+}
+function drawCmap(){
+  const el = $("#cmap"), svg = $("#cmWires");
+  if (!el || !el.offsetParent) return;  // only when visible
+  const o = el.getBoundingClientRect();
+  const R = id => { const b = $("#cm_" + id).getBoundingClientRect(); return {l:b.left-o.left, r:b.right-o.left, t:b.top-o.top, b:b.bottom-o.top, cx:(b.left+b.right)/2-o.left, cy:(b.top+b.bottom)/2-o.top}; };
+  let paths = "";
+  CM_EDGES.forEach(([a, b, kind, dxs = 0, dxt = 0]) => {
+    const s = R(a), t = R(b); let d;
+    if (kind === "elbow" || kind === "loop"){  // down into the gap below the source row, across, then down into the target's top
+      const gy = s.b + 5, x1 = s.cx + dxs, x2 = t.cx + dxt;
+      d = `M${x1} ${s.b} L${x1} ${gy - 4} Q${x1} ${gy} ${x1 + (x2 < x1 ? -4 : 4)} ${gy} L${x2 + (x2 < x1 ? 4 : -4)} ${gy} Q${x2} ${gy} ${x2} ${gy + 4} L${x2} ${t.t - 3}`;
+    } else if (kind === "up"){  // from the source's top into the target's bottom
+      const x2 = t.cx + dxt, my = (s.t + t.b) / 2;
+      d = `M${s.cx + dxs} ${s.t} C ${s.cx + dxs} ${my}, ${x2} ${my}, ${x2} ${t.b + 3}`;
+    } else if (t.l > s.r + 4){ const mx = (s.r + t.l) / 2; d = `M${s.r} ${s.cy} C ${mx} ${s.cy}, ${mx} ${t.cy}, ${t.l - 3} ${t.cy}`; }
+    else if (t.r < s.l - 4){ const mx = (s.l + t.r) / 2; d = `M${s.l} ${s.cy} C ${mx} ${s.cy}, ${mx} ${t.cy}, ${t.r + 3} ${t.cy}`; }
+    else if (t.t > s.b){ d = `M${s.cx} ${s.b} C ${s.cx} ${(s.b+t.t)/2}, ${t.cx} ${(s.b+t.t)/2}, ${t.cx} ${t.t - 3}`; }
+    else { d = `M${s.cx} ${s.t} C ${s.cx} ${(s.t+t.b)/2}, ${t.cx} ${(s.t+t.b)/2}, ${t.cx} ${t.b + 3}`; }
+    paths += `<path d="${d}" fill="none" stroke="#8b72e8" stroke-width="2" ${kind === "loop" ? 'stroke-dasharray="6 5" opacity=".7"' : ""} marker-end="url(#cmArrow)"/>`;
+  });
+  svg.innerHTML = `<defs><marker id="cmArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8b72e8"/></marker></defs>${paths}`;
+}
+buildCmap();
+window.addEventListener("resize", () => drawCmap());
+if (document.fonts) document.fonts.ready.then(() => drawCmap());
+
 let currentView = "live";
 function showView(v){
   currentView = v;
@@ -496,6 +610,8 @@ function showView(v){
   document.querySelectorAll(".nav button").forEach(b => { if (b.dataset.view === v) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   $("#pageTitle").textContent = VIEWS[v].title; $("#heroText").textContent = VIEWS[v].hero; $("#heroCtaText").textContent = VIEWS[v].cta;
   kv.set("bb_view", v, sessionStorage);
+  if (v === "rules") requestAnimationFrame(drawCmap);
+  if (v !== "demo") { const dv = document.getElementById("demoVideo"); if (dv) dv.pause(); }
 }
 document.querySelectorAll(".nav button").forEach(b => b.onclick = () => showView(b.dataset.view));
 $("#discoverBtn").onclick = () => { showView("rules"); window.scrollTo({top:0, behavior:"smooth"}); };
@@ -503,8 +619,12 @@ $("#heroCta").onclick = () => {
   if (currentView === "live"){ $("#liveDrop").scrollIntoView({behavior:"smooth", block:"center"}); if (!liveFile) $("#liveFile").click(); }
   else if (currentView === "sim") run();
   else if (currentView === "reader") tryParse();
+  else if (currentView === "demo"){ const v = $("#demoVideo"); v.scrollIntoView({behavior:"smooth", block:"center"}); v.play().catch(() => {}); }
   else showView("live");
 };
+$("#demoToSim").onclick = () => { $("#demoVideo").pause(); showView("sim"); window.scrollTo({top:0, behavior:"smooth"}); };
+// Open a section straight from the address bar, e.g. /#demo
+if (VIEWS[location.hash.slice(1)]) kv.set("bb_view", location.hash.slice(1), sessionStorage);
 
 // ================= shared widgets =================
 function tiles(list){

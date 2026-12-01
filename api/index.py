@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, jsonify, request, send_file, send_from_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -24,7 +24,7 @@ from bb import templates as T  # noqa: E402
 from bb import themes  # noqa: E402
 from bb.engine import FakeClock, RealClock, RSVPEngine  # noqa: E402
 from bb.models import Event, Guest  # noqa: E402
-from bb.loader import format_errors, load_workbook  # noqa: E402
+from bb.loader import format_errors, load_replies, load_workbook  # noqa: E402
 from bb.mailer import FakeMailer, GmailMailer  # noqa: E402
 from bb.store import STATE_PREFIX, GmailDraftStore, list_state_drafts  # noqa: E402
 from bb.parser import ClaudeParser, RuleParser  # noqa: E402
@@ -60,15 +60,78 @@ def kind_of(key: str) -> str:
             "final": "Final headcount", "confirm": "Confirmation", "waitlist": "Waitlist"}.get(head, head)
 
 
-def _load_uploaded(tmpdir: Path):
-    f = request.files.get("workbook")
-    if f and f.filename:
-        if not f.filename.lower().endswith((".xlsx", ".xlsm")):
-            return None, {"ok": False, "errors": ["Please upload an .xlsx Excel file."]}
-        p = tmpdir / "upload.xlsx"
-        f.save(p)
-        return p, None
-    return DEMO_XLSX, None
+def _save_xlsx_bytes(data: bytes, tmpdir: Path, name: str = "upload.xlsx"):
+    """Store an uploaded workbook. Checks the content (an .xlsx file is a zip archive), not just the name."""
+    if not data:
+        return None, {"ok": False, "errors": ["The uploaded file is empty."]}
+    if not data.startswith(b"PK"):
+        low = name.lower()
+        hint = (" It looks like a CSV file; please save it as an Excel workbook (.xlsx)." if low.endswith(".csv")
+                else " Old .xls files aren't supported; please save it as .xlsx." if low.endswith(".xls") else "")
+        return None, {"ok": False, "errors": [f"'{name}' is not a valid .xlsx Excel workbook.{hint}"]}
+    p = tmpdir / "upload.xlsx"
+    p.write_bytes(data)
+    return p, None
+
+
+def _workbook_from_json(data: dict, tmpdir: Path):
+    """JSON input ({"event": {...}, "guests": [...], "replies": [...]}) becomes the same workbook the UI uses,
+    so it goes through exactly the same validation."""
+    import openpyxl
+    from bb.loader import EVENT_COLUMNS, GUEST_COLUMNS
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    g = wb.create_sheet("Guests")
+    g.append(GUEST_COLUMNS)
+    for row in data.get("guests") or []:
+        if isinstance(row, dict):
+            g.append([row.get(c) for c in GUEST_COLUMNS])
+    e = wb.create_sheet("Event")
+    ev = data.get("event") or {}
+    if isinstance(ev, list):
+        ev = ev[0] if ev else {}
+    cols = EVENT_COLUMNS + (["theme"] if isinstance(ev, dict) and ev.get("theme") else [])
+    e.append(cols)
+    if isinstance(ev, dict) and ev:
+        e.append([ev.get(c) for c in cols])
+    p = tmpdir / "upload.xlsx"
+    wb.save(p)
+    return p
+
+
+def _load_uploaded(tmpdir: Path, demo_fallback: bool = True):
+    """Find the workbook in the request: a file under any form field name (e.g. 'workbook', 'file'),
+    a raw .xlsx request body, or JSON with event + guests. The dashboard falls back to the demo event."""
+    f = request.files.get("workbook") or request.files.get("file") or next(iter(request.files.values()), None)
+    if f is not None and (f.filename or "").strip():
+        return _save_xlsx_bytes(f.read(), tmpdir, f.filename)
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if isinstance(data, dict) and ("guests" in data or "event" in data):
+            return _workbook_from_json(data, tmpdir), None
+        return None, {"ok": False, "errors": ["JSON input needs 'event' and 'guests'."]}
+    if request.data and not request.form:
+        return _save_xlsx_bytes(request.data, tmpdir, "request body")
+    if demo_fallback:
+        return DEMO_XLSX, None
+    return None, {"ok": False, "errors": ["No workbook received. Upload the event .xlsx file (form field 'workbook' "
+                                          "or 'file'), send it as the raw request body, or send JSON with "
+                                          "'event' and 'guests'."]}
+
+
+def _replies_from_request():
+    """Replies may come as a JSON list in the form field 'replies', in a JSON body, or not at all (None)."""
+    if request.is_json:
+        data = request.get_json(silent=True)
+        raw = data.get("replies") if isinstance(data, dict) else None
+    else:
+        raw = request.form.get("replies")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    replies = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(replies, list):
+        raise ValueError("replies must be a list")
+    return replies
 
 
 def _rejection(res):
@@ -77,6 +140,75 @@ def _rejection(res):
         payload["host_email"] = {"to": res.host_email_hint, "subject": T.validation_subject(res.event_id_hint),
                                  "body": format_errors(res)}
     return payload
+
+
+def _simulate_core(path, replies, parser, strict, td: Path):
+    """Run one whole RSVP window on a simulated clock. Returns (payload, http_status)."""
+    res = load_workbook(path)
+    if not res.ok:
+        return _rejection(res), 400
+    warnings = []
+    if replies is None:  # no replies sent with the request: use the workbook's optional Replies sheet
+        replies, warnings = load_replies(path)
+    replies = replies[:MAX_REPLIES]
+    clock = FakeClock()
+    mailer = FakeMailer(clock)
+    # In the simulation the survey link opens a preview of the themed survey (nothing is saved).
+    preview = f"{_base_url()}/rsvp-preview/{res.event.theme}"
+    engine = RSVPEngine(res.event, res.guests, mailer, parser, clock, state_dir=td / "state",
+                        strict_order=strict, survey_link=lambda g: preview)
+    lookup = {}
+    for g in res.guests:  # a reply may name the guest by id or by email
+        lookup[g.guest_id.lower()] = g
+        lookup[g.email.lower()] = g
+    start = clock.now()
+    skipped = []
+    for r in replies:
+        if not isinstance(r, dict):
+            skipped.append(r)
+            continue
+        key = str(r.get("guest_id") or r.get("email") or r.get("guest") or "").strip().lower()
+        g = lookup.get(key)
+        try:
+            minute = float(r.get("minute", 0) or 0)
+        except (TypeError, ValueError):
+            minute = -1
+        if g is not None and minute >= 0 and isinstance(r.get("survey"), dict):
+            try:  # a scripted tap-survey answer instead of an email
+                answers = themes.validate_answers(res.event.theme, r["survey"])
+            except themes.AnswerError:
+                skipped.append(r)
+                continue
+            engine.store.add_survey(g.guest_id, answers, start + minute * 60)
+            continue
+        body = str(r.get("body") or r.get("reply") or r.get("message") or "")[:4000]
+        if g is None or minute < 0 or not body.strip():
+            skipped.append(r)
+            continue
+        mailer.deliver(g.email, body, at=start + minute * 60)
+    if skipped:
+        warnings.append(f"{len(skipped)} reply row(s) skipped: unknown guest, negative minute or empty reply.")
+    while not engine.tick():
+        clock.advance(minutes=1)
+    email_to_id = {g.email.lower(): g.guest_id for g in res.guests}
+    emails = [{"minute": round((e.at - start) / 60), "to": e.to, "guest_id": email_to_id.get(e.to.lower()),
+               "subject": e.subject, "body": e.body, "kind": kind_of(k)}
+              for e, k in zip(mailer.outbox, engine.sent_log)]
+    audit = engine.audit_records()
+    interpretations = [{"minute": round((a["t"] - start) / 60), "guest_id": a["guest"], "intent": a["intent"],
+                        "party_size": a["party_size"], "dietary": a["dietary"], "parser": a["parser"]}
+                       for a in audit if a["kind"] == "reply"]
+    ignored = [a for a in audit if a["kind"].startswith("ignored")]
+    states = [{"guest_id": g.guest_id, "name": g.name, "vip": g.vip,
+               "status": engine.states[g.guest_id].final_status, "seats": engine.states[g.guest_id].seats,
+               "dietary": engine.states[g.guest_id].dietary,
+               "reminders": engine.states[g.guest_id].reminders_sent, "via": engine.states[g.guest_id].via,
+               "answers": engine.states[g.guest_id].answers,
+               "allergies": engine.states[g.guest_id].allergies} for g in res.guests]
+    return {"ok": True, "event": res.event.__dict__, "emails": emails, "final_report": engine.final_report,
+            "theme": themes.theme_spec(res.event.theme), "survey_preview": preview,
+            "states": states, "interpretations": interpretations, "warnings": warnings,
+            "ignored": len(ignored), "skipped": len(skipped), "parser": parser.name}, 200
 
 
 @app.get("/")
@@ -127,71 +259,102 @@ def validate():
 
 @app.post("/api/simulate")
 def simulate():
+    """Used by the dashboard. Invalid workbooks come back as ok:false with every problem listed."""
     try:
-        replies = json.loads(request.form.get("replies") or "[]")
-        assert isinstance(replies, list)
-    except Exception:
+        replies = _replies_from_request()
+    except (ValueError, TypeError):
         return jsonify({"ok": False, "errors": ["Replies must be a JSON list."]}), 400
-    replies = replies[:MAX_REPLIES]
-    strict = request.form.get("strict_order") == "true"
-    parser = get_parser(request.form.get("parser", "rules"))
     with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
-        path, err = _load_uploaded(td)
+        path, err = _load_uploaded(Path(td))
         if err:
             return jsonify(err)
-        res = load_workbook(path)
-        if not res.ok:
-            return jsonify(_rejection(res))
-        clock = FakeClock()
-        mailer = FakeMailer(clock)
-        # In the simulation the survey link opens a preview of the themed survey (nothing is saved).
-        preview = f"{_base_url()}/rsvp-preview/{res.event.theme}"
-        engine = RSVPEngine(res.event, res.guests, mailer, parser, clock, state_dir=td / "state",
-                            strict_order=strict, survey_link=lambda g: preview)
-        by_id = {g.guest_id: g for g in res.guests}
-        start = clock.now()
-        skipped = []
-        for r in replies:
-            g = by_id.get(str(r.get("guest_id", "")).strip())
-            try:
-                minute = float(r.get("minute", 0))
-            except (TypeError, ValueError):
-                minute = -1
-            if g is not None and minute >= 0 and isinstance(r.get("survey"), dict):
-                try:  # a scripted tap-survey answer instead of an email
-                    answers = themes.validate_answers(res.event.theme, r["survey"])
-                except themes.AnswerError:
-                    skipped.append(r)
-                    continue
-                engine.store.add_survey(g.guest_id, answers, start + minute * 60)
-                continue
-            body = str(r.get("body", ""))[:4000]
-            if g is None or minute < 0 or not body.strip():
-                skipped.append(r)
-                continue
-            mailer.deliver(g.email, body, at=start + minute * 60)
-        while not engine.tick():
-            clock.advance(minutes=1)
-        email_to_id = {g.email.lower(): g.guest_id for g in res.guests}
-        emails = [{"minute": round((e.at - start) / 60), "to": e.to, "guest_id": email_to_id.get(e.to.lower()),
-                   "subject": e.subject, "body": e.body, "kind": kind_of(k)}
-                  for e, k in zip(mailer.outbox, engine.sent_log)]
-        audit = engine.audit_records()
-        interpretations = [{"minute": round((a["t"] - start) / 60), "guest_id": a["guest"], "intent": a["intent"],
-                            "party_size": a["party_size"], "dietary": a["dietary"], "parser": a["parser"]}
-                           for a in audit if a["kind"] == "reply"]
-        ignored = [a for a in audit if a["kind"].startswith("ignored")]
-        states = [{"guest_id": g.guest_id, "name": g.name, "vip": g.vip,
-                   "status": engine.states[g.guest_id].final_status, "seats": engine.states[g.guest_id].seats,
-                   "dietary": engine.states[g.guest_id].dietary,
-                   "reminders": engine.states[g.guest_id].reminders_sent, "via": engine.states[g.guest_id].via,
-                   "answers": engine.states[g.guest_id].answers,
-                   "allergies": engine.states[g.guest_id].allergies} for g in res.guests]
-        return jsonify({"ok": True, "event": res.event.__dict__, "emails": emails, "final_report": engine.final_report,
-                        "theme": themes.theme_spec(res.event.theme), "survey_preview": preview,
-                        "states": states, "interpretations": interpretations,
-                        "ignored": len(ignored), "skipped": len(skipped), "parser": parser.name})
+        payload, _ = _simulate_core(path, replies, get_parser(request.form.get("parser", "rules")),
+                                    request.form.get("strict_order") == "true", Path(td))
+        return jsonify(payload)
+
+
+@app.route("/api/run", methods=["GET", "POST"])
+def run_case():
+    """One-call endpoint for automated tests: workbook in, Final headcount out.
+
+    Input:  the event .xlsx as multipart (any field name, e.g. 'file' or 'workbook') or as the raw body,
+            or JSON {"event": {...}, "guests": [...], "replies": [...]}.
+            Replies (optional): form field 'replies' (JSON list), JSON 'replies', or a 'Replies' sheet
+            in the workbook with columns minute, guest_id (or email), reply.
+    Output: JSON with final_headcount (the exact host email body), per-guest results and every email.
+            Add ?format=text to get only the Final headcount as plain text.
+    Errors: HTTP 400 with {"ok": false, "errors": [...]} plus the email the host would receive.
+    """
+    if request.method == "GET":
+        return jsonify({"ok": True, "usage": " ".join(run_case.__doc__.split())})
+    as_text = request.args.get("format") == "text"
+    try:
+        replies = _replies_from_request()
+    except (ValueError, TypeError):
+        return _run_reply({"ok": False, "errors": ["Replies must be a JSON list of {minute, guest_id, reply}."]},
+                          400, as_text)
+    body = request.get_json(silent=True) if request.is_json else None
+    opts = body if isinstance(body, dict) else request.form
+    with tempfile.TemporaryDirectory() as td:
+        path, err = _load_uploaded(Path(td), demo_fallback=False)
+        if err:
+            return _run_reply(err, 400, as_text)
+        payload, status = _simulate_core(path, replies, get_parser(str(opts.get("parser") or "rules")),
+                                         str(opts.get("strict_order", "")).lower() == "true", Path(td))
+    if payload.get("ok"):
+        st = payload["states"]
+        payload = {"ok": True, "event": payload["event"], "final_headcount": payload["final_report"],
+                   "total_headcount": sum(s["seats"] for s in st if s["status"] == "ATTENDING"),
+                   "guests": [{k: s[k] for k in ("guest_id", "name", "vip", "status", "seats", "dietary", "allergies")}
+                              for s in st],
+                   "escalations": [e["subject"] for e in payload["emails"] if e["kind"] == "Escalation"],
+                   "emails_sent": len(payload["emails"]), "emails": payload["emails"],
+                   "replies_read": payload["interpretations"], "warnings": payload["warnings"],
+                   "parser": payload["parser"]}
+    return _run_reply(payload, status, as_text)
+
+
+def _run_reply(payload, status, as_text):
+    if not as_text:
+        return jsonify(payload), status
+    if payload.get("ok"):
+        return app.response_class(payload["final_headcount"], status=200, mimetype="text/plain")
+    text = "ERROR\n" + "\n".join(f"- {e}" for e in payload.get("errors", [])) + "\n"
+    return app.response_class(text, status=status, mimetype="text/plain")
+
+
+# ---- errors always come back as JSON on /api paths, so a test script never gets an HTML crash page
+@app.errorhandler(413)
+def _too_big(e):
+    return jsonify({"ok": False, "errors": ["File too large. The workbook must be under 2 MB."]}), 413
+
+
+@app.errorhandler(404)
+def _not_found(e):
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "errors": [f"No such endpoint: {request.path}"]}), 404
+    return e
+
+
+@app.errorhandler(405)
+def _bad_method(e):
+    return jsonify({"ok": False, "errors": [f"{request.method} is not allowed on {request.path}."]}), 405
+
+
+@app.errorhandler(Exception)
+def _unexpected(e):
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    logging.getLogger(__name__).exception("Unhandled error")
+    return jsonify({"ok": False, "errors": [f"Something went wrong while processing the request ({type(e).__name__}). "
+                                            f"Nothing was sent to any guest."]}), 500
+
+
+@app.get("/demo/<path:name>")
+def demo_file(name):
+    # On Vercel, files in public/ are served by the CDN before this runs; this is for local runs.
+    return send_from_directory(ROOT / "public" / "demo", name, conditional=True)
 
 
 @app.post("/api/parse")
@@ -351,7 +514,7 @@ def live_start():
         path, err = _load_uploaded(Path(td))
         if err:
             return jsonify(err)
-        if path == DEMO_XLSX and not request.files.get("workbook"):
+        if path == DEMO_XLSX:
             raise LiveError("Upload your own workbook for a live run (use real email addresses you can reply from).")
         res = load_workbook(path)
     mailer = _mailer()

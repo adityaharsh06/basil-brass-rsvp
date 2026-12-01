@@ -49,6 +49,11 @@ def _clean(v) -> str:
     return str(v).strip()
 
 
+def _norm_header(h) -> str:
+    """'Guest ID', 'guest-id', ' GUEST_ID ' -> 'guest_id' (harmless formatting differences only)."""
+    return re.sub(r"[\s\-]+", "_", _clean(h).lower()).strip("_")
+
+
 def _find_sheet(wb, name: str):
     for ws in wb.worksheets:
         if ws.title.strip().lower() == name.lower():
@@ -62,7 +67,7 @@ def _read_table(ws, required: list, sheet_label: str, errors: list, optional: tu
     if not rows:
         errors.append(f"Sheet '{sheet_label}' is empty (no header row).")
         return []
-    header = [_clean(h).lower() for h in rows[0]]
+    header = [_norm_header(h) for h in rows[0]]
     missing = [c for c in required if c not in header]
     if missing:
         errors.append(f"Sheet '{sheet_label}' is missing column(s): {', '.join(missing)}.")
@@ -207,6 +212,48 @@ def load_workbook(path: str | Path) -> LoadResult:
         res.event = event
         res.guests = guests
     return res
+
+
+REPLY_COLS = {"minute": ("minute", "minutes", "time", "t", "at_minute", "minutes_after_start"),
+              "guest": ("guest_id", "guest", "id", "email", "from", "guest_email"),
+              "body": ("reply", "body", "message", "text", "response", "reply_text")}
+
+
+def load_replies(path: str | Path) -> tuple[list, list]:
+    """Optional 'Replies' sheet for offline test runs: one row per guest reply.
+
+    Columns (any of the listed names): minute, guest_id or email, reply.
+    Returns (replies, problems). A missing sheet is not an error: it just means no replies.
+    """
+    try:
+        wb = openpyxl.load_workbook(path, data_only=True, read_only=False)
+    except Exception:
+        return [], []
+    ws = _find_sheet(wb, "Replies")
+    if ws is None:
+        return [], []
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        return [], []
+    header = [_norm_header(h) for h in rows[0]]
+    idx = {}
+    for key, names in REPLY_COLS.items():
+        idx[key] = next((header.index(n) for n in names if n in header), None)
+    if idx["guest"] is None or idx["body"] is None:
+        return [], ["Sheet 'Replies' needs a guest_id (or email) column and a reply column."]
+    out, problems = [], []
+    for n, r in enumerate(rows[1:], start=2):
+        get = lambda k: _clean(r[idx[k]]) if idx[k] is not None and idx[k] < len(r) else ""
+        guest, body, minute = get("guest"), get("body"), get("minute") or "0"
+        if not guest and not body:
+            continue
+        try:
+            m = float(minute)
+        except ValueError:
+            problems.append(f"Replies row {n}: minute '{minute}' is not a number; row skipped.")
+            continue
+        out.append({"minute": m, "guest_id": guest, "body": body})
+    return out, problems
 
 
 def format_errors(res: LoadResult) -> str:

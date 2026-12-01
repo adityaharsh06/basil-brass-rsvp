@@ -19,7 +19,7 @@ Excel ──► validate ──► invite all ──► read replies (Claude) �
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python samples\make_samples.py          # builds demo + broken workbooks
-.venv\Scripts\python -m pytest -q                     # 84 tests, one per rule in the brief
+.venv\Scripts\python -m pytest -q                     # 103 tests, one per rule in the brief
 .venv\Scripts\python main.py simulate samples\demo_event.xlsx samples\demo_scenario.json
 ```
 
@@ -97,6 +97,37 @@ usual "or just reply to this email". Guests can answer either way.
   `ALLERGIES` and `GUEST CHOICES` sections after it, so the caterer gets meal counts too.
 - `/rsvp-preview/<theme>` shows any theme's survey without saving anything (the Simulation's emails link there).
 
+## Automated testing API
+
+`POST /api/run` runs one whole RSVP window (simulated clock, no real email) and returns the result. It is the
+endpoint for test scripts.
+
+**Input** (any of these):
+- the event `.xlsx` as multipart form data, under any field name (`file`, `workbook`, ...)
+- the `.xlsx` as the raw request body
+- JSON: `{"event": {...}, "guests": [{...}], "replies": [...]}` using the same column names as the sheets
+
+**Guest replies** (optional): a `Replies` sheet in the workbook with columns `minute`, `guest_id` (or `email`),
+`reply`; or a JSON list in the form field `replies`; or `"replies"` in a JSON body. Example row:
+`5 | G002 | Yes, bringing my wife, she's vegetarian`.
+
+**Output**: JSON with `final_headcount` (the exact body of the host's `Final headcount` email), `total_headcount`,
+per-guest `status`/`seats`/`dietary`, `escalations` and every email sent. Add `?format=text` to get only the
+Final headcount as plain text.
+
+**Errors** never crash the app: HTTP 400 with `{"ok": false, "errors": [...]}` (every workbook problem listed, plus
+the email the host would receive), 413 for files over 2 MB, JSON 404/405 for wrong paths or methods.
+
+```
+curl -F "file=@samples/demo_event.xlsx" https://basil-brass-rsvp-ebon.vercel.app/api/run?format=text
+```
+
+Header spellings like `Guest ID` or `guest-id` are accepted; sheet names are case-insensitive.
+
+## Demo video
+
+A 60-second tour is on the site under **Demo video** (served from `public/demo/` by Vercel's CDN).
+
 ## How each rule is enforced
 
 | Brief requirement | Where | Test |
@@ -170,6 +201,6 @@ bb/themes.py          party themes, tap-survey questions, answer checks, persona
 web/survey.html       the guest's one-minute RSVP survey
 bb/mailer.py          Gmail API, fake mailer for tests, console mailer
 samples/              demo workbook + scenario, broken workbooks, the course template
-tests/                84 tests
+tests/                103 tests
 runs/<EVENT>/         live state.json, audit_log.jsonl, final_headcount.txt
 ```
