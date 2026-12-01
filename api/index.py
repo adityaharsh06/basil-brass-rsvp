@@ -80,7 +80,11 @@ def _rejection(res):
 
 @app.get("/")
 def index():
-    return send_file(ROOT / "web" / "index.html")
+    # Never let browsers reuse an old copy: Vercel builds give files a fixed mtime, so
+    # ETag/Last-Modified checks would keep serving a stale page after a redeploy.
+    resp = send_file(ROOT / "web" / "index.html", etag=False, last_modified=None, max_age=0)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/config")
