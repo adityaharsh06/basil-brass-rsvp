@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basil & Brass RSVP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f4ef;--surface:#ffffff;--surface-2:#efece4;--text:#1d2420;--muted:#5f6862;--line:#dcd7cc;
+  --accent:#2f5d46;--accent-ink:#ffffff;--brass:#a07a2c;
+  --ok:#2f7a4f;--ok-bg:#e3f1e8;--warn:#9a6a00;--warn-bg:#fbf0d6;--bad:#a8382f;--bad-bg:#f8e3e0;--info:#33618f;--info-bg:#e2ecf6;
+  --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141816;--surface:#1c211e;--surface-2:#252b27;--text:#e8ebe8;--muted:#9ba49e;--line:#323a35;
+  --accent:#6fb08c;--accent-ink:#0f1411;--brass:#d2aa5a;
+  --ok:#7fcf9e;--ok-bg:#1f3428;--warn:#e7c06a;--warn-bg:#3a3020;--bad:#f0918a;--bad-bg:#3d2422;--info:#8fb8e3;--info-bg:#1f2c3a;
+  --shadow:none;}}
+:root[data-theme="dark"]{
+  --bg:#141816;--surface:#1c211e;--surface-2:#252b27;--text:#e8ebe8;--muted:#9ba49e;--line:#323a35;
+  --accent:#6fb08c;--accent-ink:#0f1411;--brass:#d2aa5a;
+  --ok:#7fcf9e;--ok-bg:#1f3428;--warn:#e7c06a;--warn-bg:#3a3020;--bad:#f0918a;--bad-bg:#3d2422;--info:#8fb8e3;--info-bg:#1f2c3a;
+  --shadow:none;}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+header{padding:40px 0 24px;border-bottom:1px solid var(--line);margin-bottom:28px}
+.brand{font:600 13px Inter;letter-spacing:.14em;text-transform:uppercase;color:var(--brass)}
+h1{font:600 clamp(28px,4vw,40px)/1.15 Fraunces,Georgia,serif;margin:8px 0 10px}
+h2{font:600 22px/1.2 Fraunces,Georgia,serif;margin:0 0 4px}
+h3{font-size:15px;margin:20px 0 8px}
+.lede{color:var(--muted);max-width:720px;margin:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:22px;box-shadow:var(--shadow)}
+.step{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:13px;margin-right:10px;vertical-align:3px}
+.sub{color:var(--muted);margin:0 0 16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:22px;text-align:center;cursor:pointer;background:var(--surface-2);flex:1;min-width:240px}
+.drop.drag{border-color:var(--accent)}
+.drop strong{display:block}
+button,.btn{font:500 14px Inter;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.55;cursor:wait}
+.link{background:none;border:none;color:var(--accent);padding:0;text-decoration:underline;cursor:pointer;font:inherit}
+input[type=text],input[type=number],select,textarea{font:14px Inter;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%}
+textarea{resize:vertical;min-height:38px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;font:600 11px Inter;letter-spacing:.04em;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.ATTENDING{background:var(--ok-bg);color:var(--ok)}.WAITLISTED{background:var(--warn-bg);color:var(--warn)}
+.DECLINED{background:var(--surface-2);color:var(--muted)}.NO_REPLY{background:var(--bad-bg);color:var(--bad)}
+.vip{background:var(--info-bg);color:var(--info)}
+.alert{border-radius:10px;padding:14px 16px;margin:12px 0}
+.alert.bad{background:var(--bad-bg);color:var(--bad)}.alert.ok{background:var(--ok-bg);color:var(--ok)}
+.alert ol{margin:6px 0 0;padding-left:20px}
+pre.mail{font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:14px 16px;white-space:pre-wrap;word-break:break-word;margin:0}
+.mailhead{font:13px Inter;color:var(--muted);margin-bottom:6px}
+.mailhead b{color:var(--text)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:8px 0 18px}
+.kpi{background:var(--surface-2);border-radius:10px;padding:12px 14px}
+.kpi .v{font:600 26px Fraunces,Georgia,serif}.kpi .l{color:var(--muted);font-size:13px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+.timeline details{border-bottom:1px solid var(--line);padding:8px 0}
+.timeline summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style:none}
+.timeline summary::-webkit-details-marker{display:none}
+.t{font:500 12px "JetBrains Mono",monospace;color:var(--muted);min-width:52px}
+.kind{font:600 11px Inter;padding:2px 7px;border-radius:6px;background:var(--surface-2);color:var(--muted)}
+.kind.host{background:var(--info-bg);color:var(--info)}
+.timeline pre{margin-top:8px}
+.muted{color:var(--muted)}.small{font-size:13px}
+.replies td{padding:6px}
+.replies input[type=number]{width:72px}
+.replies select{min-width:110px}
+.hidden{display:none}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+footer{color:var(--muted);font-size:13px;padding:10px 0 50px}
+code{font:13px "JetBrains Mono",monospace;background:var(--surface-2);padding:1px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand">Basil &amp; Brass Events</div>
+  <h1>Headcount, without chasing a single guest</h1>
+  <p class="lede">Upload an event's guest list. The system emails every guest, reads their replies in their own words, sends reminders, enforces the venue's capacity with VIPs first, and gives the host one <em>Final headcount</em> with a dietary summary. It never contacts the caterer.</p>
+</header>
+
+<section class="card">
+  <h2><span class="step">1</span>Upload the guest list</h2>
+  <p class="sub">An Excel file with a <code>Guests</code> sheet and an <code>Event</code> sheet. Leave it empty to use the 12-guest demo event.</p>
+  <div class="row">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
+      <strong id="fileLabel">Choose or drop an .xlsx file</strong>
+      <span class="muted small">Using the demo event until you choose one</span>
+    </label>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <a class="btn" href="/api/template.xlsx">Download course template</a>
+      <a class="btn" href="/api/demo.xlsx">Download demo event</a>
+      <button class="link" id="clearFile" type="button">Use demo event</button>
+    </div>
+  </div>
+  <div id="validation"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step">2</span>Script the guest replies</h2>
+  <p class="sub">Each reply arrives a number of minutes after the invitations go out. Write them the way real guests do. Replies after the window closes are ignored.</p>
+  <div class="row" style="margin-bottom:10px">
+    <button type="button" id="loadDemo">Load demo replies</button>
+    <button type="button" id="addRow">Add reply</button>
+    <button type="button" id="clearRows">Clear</button>
+  </div>
+  <div class="scroll">
+    <table class="replies"><thead><tr><th>Minute</th><th>Guest</th><th>Reply text</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <div class="row" style="margin-top:16px;justify-content:space-between">
+    <div class="row">
+      <label class="chk">Reply reader
+        <select id="parser" style="width:auto">
+          <option value="rules">Keyword rules (offline)</option>
+          <option value="claude" id="claudeOpt" disabled>Claude (not configured)</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="strict"> Strict queue order</label>
+    </div>
+    <button class="primary" id="run" type="button">Run the RSVP window</button>
+  </div>
+</section>
+
+<section class="card hidden" id="results">
+  <h2><span class="step">3</span>What the system did</h2>
+  <p class="sub" id="resultsSub"></p>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid2">
+    <div>
+      <h3>Email to host: Final headcount</h3>
+      <div class="mailhead" id="finalHead"></div>
+      <pre class="mail" id="finalBody"></pre>
+      <div id="escalations"></div>
+    </div>
+    <div>
+      <h3>Guest outcomes</h3>
+      <div class="scroll"><table><thead><tr><th>Guest</th><th>Status</th><th>Seats</th><th>Reminders</th></tr></thead><tbody id="outcomes"></tbody></table></div>
+    </div>
+  </div>
+  <h3>How each reply was read</h3>
+  <div class="scroll"><table><thead><tr><th>Min</th><th>Guest</th><th>Intent</th><th>Party</th><th>Dietary</th></tr></thead><tbody id="interps"></tbody></table></div>
+  <h3>Every email sent <span class="muted small" id="emailCount"></span></h3>
+  <div class="row" style="margin-bottom:8px">
+    <select id="fGuest" style="width:auto"><option value="">All recipients</option></select>
+    <select id="fKind" style="width:auto"><option value="">All types</option></select>
+  </div>
+  <div class="timeline" id="timeline"></div>
+</section>
+
+<section class="card">
+  <h2>Try the reply reader</h2>
+  <p class="sub">Type a reply like <em>"maybe, let me check"</em> or <em>"coming with my wife, she's vegan"</em> to see how it's read.</p>
+  <div class="row">
+    <input type="text" id="tryText" placeholder="Yes! Bringing my husband. I'm Jain." style="flex:1;min-width:220px">
+    <button id="tryBtn" type="button">Interpret</button>
+  </div>
+  <div id="tryOut" class="small" style="margin-top:12px"></div>
+</section>
+
+<footer>
+  This hosted page runs the real engine with a simulated clock and inbox, so a 45-minute RSVP window plays out in about a second. For a live event, run <code>python main.py run event.xlsx</code>, which sends and reads real email through the Gmail API. Same rules, same code.
+</footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let file = null, guests = [], demoScenario = [], last = null;
+
+async function init(){
+  const cfg = await fetch("/api/config").then(r => r.json());
+  demoScenario = cfg.scenario.replies;
+  if (cfg.claude_available){ const o = $("#claudeOpt"); o.disabled = false; o.textContent = "Claude"; }
+  await validate();
+  setRows(demoScenario);
+}
+
+function form(){ const fd = new FormData(); if (file) fd.append("workbook", file); return fd; }
+
+async function validate(){
+  const res = await fetch("/api/validate", {method:"POST", body: form()}).then(r => r.json());
+  const box = $("#validation");
+  if (!res.ok){
+    guests = [];
+    let html = `<div class="alert bad"><strong>File rejected. No guest was emailed.</strong><ol>${res.errors.map(e=>`<li>${esc(e)}</li>`).join("")}</ol></div>`;
+    if (res.host_email) html += `<div class="mailhead">Email to host <b>${esc(res.host_email.to)}</b> · Subject: <b>${esc(res.host_email.subject)}</b></div><pre class="mail">${esc(res.host_email.body)}</pre>`;
+    else html += `<p class="muted small">There is no valid host email to notify, so the problems are shown here instead.</p>`;
+    box.innerHTML = html; $("#run").disabled = true; refreshGuestSelects(); return;
+  }
+  guests = res.guests; const e = res.event; $("#run").disabled = false;
+  const vips = guests.filter(g => g.vip).length;
+  box.innerHTML = `<div class="alert ok"><strong>${esc(e.event_id)} · ${esc(e.event_name)}</strong>: ${guests.length} guests (${vips} VIP), capacity ${e.venue_capacity}, reminder every ${e.reminder_gap_minutes} min, RSVPs close after ${e.rsvp_window_minutes} min. Host: ${esc(e.host_email)}</div>
+   <details><summary class="small muted" style="cursor:pointer">Show guest list</summary><div class="scroll"><table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th></th></tr></thead><tbody>${guests.map(g=>`<tr><td>${esc(g.guest_id)}</td><td>${esc(g.name)}</td><td>${esc(g.email)}</td><td>${g.vip?'<span class="pill vip">VIP</span>':''}</td></tr>`).join("")}</tbody></table></div></details>`;
+  refreshGuestSelects();
+}
+
+function guestOptions(sel){ return guests.map(g => `<option value="${esc(g.guest_id)}" ${g.guest_id===sel?"selected":""}>${esc(g.guest_id)} · ${esc(g.name)}${g.vip?" (VIP)":""}</option>`).join(""); }
+function addRow(r = {minute: 5, guest_id: guests[0]?.guest_id, body: ""}){
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input type="number" min="0" step="1" value="${esc(r.minute)}"></td><td><select>${guestOptions(r.guest_id)}</select></td><td><textarea rows="1">${esc(r.body)}</textarea></td><td><button type="button" title="Remove reply" aria-label="Remove reply">✕</button></td>`;
+  tr.querySelector("button").onclick = () => tr.remove();
+  $("#rows").appendChild(tr);
+}
+function setRows(list){ $("#rows").innerHTML = ""; list.forEach(addRow); }
+function refreshGuestSelects(){ document.querySelectorAll("#rows tr").forEach(tr => { const s = tr.querySelector("select"); const v = s.value; s.innerHTML = guestOptions(v); }); }
+function readRows(){ return [...document.querySelectorAll("#rows tr")].map(tr => ({minute: Number(tr.querySelector("input").value), guest_id: tr.querySelector("select").value, body: tr.querySelector("textarea").value})); }
+
+async function run(){
+  const btn = $("#run"); btn.disabled = true; btn.textContent = "Running…";
+  try{
+    const fd = form(); fd.append("replies", JSON.stringify(readRows())); fd.append("parser", $("#parser").value); fd.append("strict_order", $("#strict").checked);
+    const res = await fetch("/api/simulate", {method:"POST", body: fd}).then(r => r.json());
+    if (!res.ok){ alert((res.errors||["Something went wrong"]).join("\n")); return; }
+    last = res; render(res);
+  } finally { btn.disabled = false; btn.textContent = "Run the RSVP window"; }
+}
+
+function render(r){
+  $("#results").classList.remove("hidden");
+  const c = s => r.states.filter(x => x.status === s).length;
+  const total = r.states.reduce((a,x) => a + (x.status==="ATTENDING"?x.seats:0), 0);
+  $("#resultsSub").textContent = `${r.event.event_id} closed after ${r.event.rsvp_window_minutes} minutes. Replies read by: ${r.parser === "claude" ? "Claude" : "keyword rules"}.${r.ignored ? ` ${r.ignored} late or unknown reply ignored.` : ""}${r.skipped ? ` ${r.skipped} invalid scripted row skipped.` : ""}`;
+  $("#kpis").innerHTML = [[`${total} / ${r.event.venue_capacity}`,"Headcount / capacity"],[c("ATTENDING"),"Attending"],[c("WAITLISTED"),"Waitlisted"],[c("DECLINED"),"Declined"],[c("NO_REPLY"),"No reply"],[r.emails.length,"Emails sent"]]
+    .map(([v,l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+  const fin = r.emails.find(e => e.kind === "Final headcount");
+  $("#finalHead").innerHTML = `To <b>${esc(fin.to)}</b> · Subject: <b>${esc(fin.subject)}</b> · t+${fin.minute} min`;
+  $("#finalBody").textContent = r.final_report;
+  const escs = r.emails.filter(e => e.kind === "Escalation");
+  $("#escalations").innerHTML = escs.map(e => `<h3>Separate email to host: escalation</h3><div class="mailhead">Subject: <b>${esc(e.subject)}</b></div><pre class="mail">${esc(e.body)}</pre>`).join("");
+  $("#outcomes").innerHTML = r.states.map(s => `<tr><td>${esc(s.guest_id)} · ${esc(s.name)} ${s.vip?'<span class="pill vip">VIP</span>':''}</td><td><span class="pill ${s.status}">${s.status}</span></td><td>${s.seats}</td><td>${s.reminders}</td></tr>`).join("");
+  $("#interps").innerHTML = r.interpretations.map(i => `<tr><td>${i.minute}</td><td>${esc(i.guest_id)}</td><td>${esc(i.intent)}</td><td>${i.party_size||"–"}</td><td>${esc(i.dietary.join(", ")||"–")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No replies.</td></tr>`;
+  const kinds = [...new Set(r.emails.map(e => e.kind))];
+  $("#fKind").innerHTML = `<option value="">All types</option>` + kinds.map(k => `<option>${esc(k)}</option>`).join("");
+  const tos = [...new Set(r.emails.map(e => e.to))];
+  $("#fGuest").innerHTML = `<option value="">All recipients</option>` + tos.map(t => `<option>${esc(t)}</option>`).join("");
+  drawTimeline();
+}
+
+function drawTimeline(){
+  if (!last) return;
+  const fk = $("#fKind").value, fg = $("#fGuest").value;
+  const list = last.emails.filter(e => (!fk || e.kind === fk) && (!fg || e.to === fg));
+  $("#emailCount").textContent = `(${list.length} shown)`;
+  $("#timeline").innerHTML = list.map(e => `<details><summary><span class="t">t+${e.minute}m</span><span class="kind ${e.guest_id?"":"host"}">${esc(e.kind)}</span><span>${esc(e.to)}</span><span class="muted small">${esc(e.subject)}</span></summary><pre class="mail">${esc(e.body)}</pre></details>`).join("");
+}
+
+async function tryParse(){
+  const text = $("#tryText").value || $("#tryText").placeholder;
+  const r = await fetch("/api/parse", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text, parser: $("#parser").value})}).then(r => r.json());
+  if (r.error){ $("#tryOut").textContent = r.error; return; }
+  $("#tryOut").innerHTML = `<span class="pill ${ {yes:"ATTENDING",no:"DECLINED",maybe:"WAITLISTED",opt_out:"NO_REPLY"}[r.intent] }">${esc(r.intent)}</span> &nbsp; party size <b>${r.party_size}</b> · dietary <b>${esc(r.dietary.join(", ") || "none")}</b>${r.clarification_question ? `<br><span class="muted">Clarifying question: ${esc(r.clarification_question)}</span>` : ""} <span class="muted">(${r.parser})</span>`;
+}
+
+const drop = $("#drop");
+$("#file").onchange = e => setFile(e.target.files[0]);
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
+drop.addEventListener("drop", e => setFile(e.dataTransfer.files[0]));
+function setFile(f){ if (!f) return; file = f; $("#fileLabel").textContent = f.name; validate(); }
+$("#clearFile").onclick = () => { file = null; $("#file").value = ""; $("#fileLabel").textContent = "Choose or drop an .xlsx file"; validate(); };
+$("#loadDemo").onclick = () => setRows(demoScenario);
+$("#addRow").onclick = () => addRow();
+$("#clearRows").onclick = () => setRows([]);
+$("#run").onclick = run;
+$("#tryBtn").onclick = tryParse;
+$("#tryText").addEventListener("keydown", e => { if (e.key === "Enter") tryParse(); });
+$("#fKind").onchange = drawTimeline; $("#fGuest").onchange = drawTimeline;
+init();
+</script>
+</body>
+</html>

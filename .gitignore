@@ -1,0 +1,9 @@
+.env
+credentials.json
+token.json
+runs/
+runs_sim/
+validation_errors.txt
+__pycache__/
+.venv/
+.pytest_cache/
